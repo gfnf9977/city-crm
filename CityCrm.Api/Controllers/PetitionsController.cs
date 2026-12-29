@@ -160,6 +160,11 @@ namespace CityCrm.Api.Controllers
                 return BadRequest(new { message = "Оберіть коректну категорію." });
             }
 
+            if (string.IsNullOrWhiteSpace(dto.Identifier) || string.IsNullOrWhiteSpace(dto.VerificationCode))
+            {
+                return BadRequest(new { message = "Для подачі петиції потрібна верифікація автора (ідентифікатор та код підтвердження)." });
+            }
+
             if (dto.Lat.HasValue != dto.Lng.HasValue)
             {
                 return BadRequest(new { message = "Вкажіть одночасно широту та довготу або залиште обидва поля порожніми." });
@@ -198,6 +203,8 @@ namespace CityCrm.Api.Controllers
             var defaultDays = _configuration.GetValue<int?>("Petitions:DefaultDurationDays") ?? 90;
             var now = DateTime.UtcNow;
 
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+
             var petition = new Petition
             {
                 TrackingNumber = await GenerateUniqueTrackingNumberAsync(cancellationToken),
@@ -217,11 +224,36 @@ namespace CityCrm.Api.Controllers
             _context.Petitions.Add(petition);
             await _context.SaveChangesAsync(cancellationToken);
 
+            var verification = await _identityVerifier.VerifyAsync(
+                new VerificationRequest(petition.Id, dto.Identifier, dto.VerificationCode),
+                cancellationToken);
+
+            if (!verification.IsVerified || string.IsNullOrWhiteSpace(verification.VoterHash))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return BadRequest(new { message = verification.ErrorMessage ?? "Помилка верифікації автора." });
+            }
+
+            petition.AuthorHash = verification.VoterHash;
+            petition.CurrentSignatures = 1;
+
+            _context.PetitionVotes.Add(new PetitionVote
+            {
+                PetitionId = petition.Id,
+                VoterHash = verification.VoterHash,
+                VerificationProvider = _identityVerifier.ProviderName,
+                CreatedAt = now
+            });
+
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
             return Ok(new
             {
                 id = petition.Id,
                 trackingNumber = petition.TrackingNumber,
-                status = petition.Status
+                status = petition.Status,
+                currentSignatures = petition.CurrentSignatures
             });
         }
 
@@ -384,25 +416,10 @@ namespace CityCrm.Api.Controllers
             var wasPending = petition.Status == "Pending";
             var now = DateTime.UtcNow;
 
-            if (dto.TargetSignatures.HasValue)
-            {
-                if (dto.TargetSignatures.Value < Math.Max(1, petition.CurrentSignatures) || dto.TargetSignatures.Value > 100000)
-                {
-                    return BadRequest(new { message = "Ліміт підписів має бути не меншим за поточну кількість голосів і не перевищувати 100000." });
-                }
-
-                petition.TargetSignatures = dto.TargetSignatures.Value;
-            }
-
             if (wasPending && targetStatus == "Active")
             {
-                var days = dto.DeadlineDays ?? _configuration.GetValue<int?>("Petitions:DefaultDurationDays") ?? 90;
-                if (days < 1 || days > 365)
-                {
-                    return BadRequest(new { message = "Тривалість збору підписів має бути від 1 до 365 днів." });
-                }
-
-                petition.Deadline = now.AddDays(days);
+                var defaultDays = _configuration.GetValue<int?>("Petitions:DefaultDurationDays") ?? 90;
+                petition.Deadline = now.AddDays(defaultDays);
             }
 
             petition.Status = targetStatus;
@@ -512,6 +529,8 @@ namespace CityCrm.Api.Controllers
         public double? Lat { get; set; }
         public double? Lng { get; set; }
         public int? BuildingId { get; set; }
+        public string? Identifier { get; set; }
+        public string? VerificationCode { get; set; }
     }
 
     public class VotePetitionDto
@@ -524,7 +543,5 @@ namespace CityCrm.Api.Controllers
     {
         public string Status { get; set; } = string.Empty;
         public string? ModerationComment { get; set; }
-        public int? TargetSignatures { get; set; }
-        public int? DeadlineDays { get; set; }
     }
 }

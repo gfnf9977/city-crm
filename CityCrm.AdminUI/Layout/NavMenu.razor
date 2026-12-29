@@ -33,6 +33,11 @@
                     </NavLink>
                 </div>
                 <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="petitions-moderation">
+                        <span class="bi bi-megaphone" aria-hidden="true" style="margin-right: 0.75rem; font-size: 1.25rem;"></span> Петиції
+                    </NavLink>
+                </div>
+                <div class="nav-item px-3">
                     <NavLink class="nav-link" href="tenders-moderation">
                         <span class="bi bi-bank" aria-hidden="true" style="margin-right: 0.75rem; font-size: 1.25rem;"></span> Аукціони майна
                     </NavLink>
@@ -67,6 +72,16 @@
                 <span class="bi bi-geo-alt-fill" aria-hidden="true"></span> Карта об'єктів
             </NavLink>
         </div>
+
+        <AuthorizeView>
+            <NotAuthorized>
+                <div class="nav-item px-3">
+                    <NavLink class="nav-link" href="initiatives">
+                        <span class="bi bi-megaphone-fill" aria-hidden="true" style="margin-right: 0.75rem; font-size: 1.25rem;"></span> Ініціативи
+                    </NavLink>
+                </div>
+            </NotAuthorized>
+        </AuthorizeView>
     </nav>
 </div>
 

@@ -1,0 +1,412 @@
+@page "/petitions-moderation"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "GrandAdmin, Admin")]
+@using System.Globalization
+@using System.Text.Json
+@using CityCrm.AdminUI.Models
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<PageTitle>Модерація петицій</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <h1 class="mb-0"><i class="bi bi-megaphone text-primary"></i> Модерація петицій</h1>
+    <div class="d-flex align-items-center gap-3">
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" id="showSyntheticSwitch" checked="@includeSynthetic" @onchange="OnToggleSynthetic" />
+            <label class="form-check-label small" for="showSyntheticSwitch">Показувати синтетичні</label>
+        </div>
+        <button class="btn btn-outline-secondary" @onclick="LoadPetitions"><i class="bi bi-arrow-clockwise"></i> Оновити</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(loadError))
+{
+    <div class="alert alert-danger">@loadError</div>
+}
+
+@if (isLoading)
+{
+    <div class="alert alert-info">Завантаження петицій...</div>
+}
+else
+{
+    <div class="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-3 border-bottom">
+        <ul class="nav nav-tabs border-bottom-0 mb-0">
+            <li class="nav-item">
+                <a class="nav-link @(activeTab == "Pending" ? "active fw-bold" : "")" style="cursor:pointer;" @onclick='() => activeTab = "Pending"'>
+                    Нові <span class="badge bg-secondary ms-1">@petitions.Count(p => p.Status == "Pending")</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link @(activeTab == "Active" ? "active fw-bold text-primary" : "")" style="cursor:pointer;" @onclick='() => activeTab = "Active"'>
+                    Активні <span class="badge bg-primary ms-1">@petitions.Count(p => p.Status == "Active")</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link @(activeTab == "UnderReview" ? "active fw-bold text-warning" : "")" style="cursor:pointer;" @onclick='() => activeTab = "UnderReview"'>
+                    На розгляді <span class="badge bg-warning text-dark ms-1">@petitions.Count(p => p.Status == "UnderReview")</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link @(activeTab == "Approved" ? "active fw-bold text-success" : "")" style="cursor:pointer;" @onclick='() => activeTab = "Approved"'>
+                    Підтримані
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link @(activeTab == "Expired" ? "active fw-bold text-dark" : "")" style="cursor:pointer;" @onclick='() => activeTab = "Expired"'>
+                    Прострочені
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link @(activeTab == "Rejected" ? "active fw-bold text-danger" : "")" style="cursor:pointer;" @onclick='() => activeTab = "Rejected"'>
+                    Відхилені
+                </a>
+            </li>
+        </ul>
+
+        <div class="pb-2">
+            <input type="text" class="form-control form-control-sm border-secondary shadow-sm" placeholder="Пошук: код, назва, категорія..." @bind="searchQuery" @bind:event="oninput" style="width: 260px;" />
+        </div>
+    </div>
+
+    <div class="table-responsive bg-white rounded shadow-sm border">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th>Трекінг / Дата</th>
+                    <th>Ініціатива</th>
+                    <th>Локація</th>
+                    <th>Підписи</th>
+                    <th>Дедлайн</th>
+                    <th class="text-center">Дії</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var petition in GetFilteredPetitions())
+                {
+                    <tr>
+                        <td>
+                            <div class="fw-bold copyable-text text-primary" title="Копіювати код" @onclick='() => JS.InvokeVoidAsync("copyToClipboard", petition.TrackingNumber)'>
+                                @petition.TrackingNumber <i class="bi bi-files text-muted ms-1" style="font-size: 0.8rem;"></i>
+                            </div>
+                            <small class="text-muted">@PetitionUiHelper.FormatLocalDate(petition.CreatedAt, "dd.MM.yyyy HH:mm")</small>
+                            @if (petition.IsSynthetic)
+                            {
+                                <div><span class="badge bg-info text-dark mt-1">Тест</span></div>
+                            }
+                        </td>
+                        <td>
+                            <div class="fw-bold text-truncate" style="max-width: 280px;" title="@petition.Title">@petition.Title</div>
+                            <div class="small text-muted">@petition.Category</div>
+                        </td>
+                        <td class="small">
+                            @if (!string.IsNullOrEmpty(petition.BuildingAddress))
+                            {
+                                <span><i class="bi bi-building me-1"></i>@petition.BuildingAddress</span>
+                            }
+                            else if (petition.HasLocation)
+                            {
+                                <span><i class="bi bi-geo-alt-fill text-danger me-1"></i>@petition.Lat!.Value.ToString("F4"), @petition.Lng!.Value.ToString("F4")</span>
+                            }
+                            else
+                            {
+                                <span class="text-muted">Загальноміська</span>
+                            }
+                        </td>
+                        <td style="min-width: 130px;">
+                            <div class="small fw-semibold">@petition.CurrentSignatures / @petition.TargetSignatures</div>
+                            <div class="progress mt-1" style="height: 6px;">
+                                <div class="progress-bar @(petition.ProgressPercent >= 100 ? "bg-success" : "bg-primary")" style="width: @petition.ProgressPercent%"></div>
+                            </div>
+                        </td>
+                        <td class="small text-nowrap">@PetitionUiHelper.FormatLocalDate(petition.Deadline)</td>
+                        <td class="text-center">
+                            <button class="btn btn-sm btn-primary" @onclick="() => OpenModal(petition)">Опрацювати</button>
+                        </td>
+                    </tr>
+                }
+
+                @if (!GetFilteredPetitions().Any())
+                {
+                    <tr>
+                        <td colspan="6" class="text-center py-4 text-muted">Немає петицій у цій вкладці.</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (showModal && selectedPetition != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.6);">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-light">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0">Петиція @selectedPetition.TrackingNumber</h5>
+                        <small class="text-muted">Статус: @PetitionUiHelper.GetStatusText(selectedPetition.Status)</small>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="CloseModal"></button>
+                </div>
+                <div class="modal-body">
+                    <h5 class="fw-bold mb-1">@selectedPetition.Title</h5>
+                    <p class="small text-muted mb-3">Категорія: <strong class="text-dark">@selectedPetition.Category</strong> · Підписів: <strong class="text-dark">@selectedPetition.CurrentSignatures / @selectedPetition.TargetSignatures</strong></p>
+                    <p class="border p-3 bg-light rounded" style="white-space: pre-line;">@selectedPetition.Description</p>
+
+                    @if (!string.IsNullOrEmpty(selectedPetition.BuildingAddress) || selectedPetition.HasLocation)
+                    {
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 p-2 bg-light border rounded">
+                            <span class="small">
+                                <i class="bi bi-geo-alt-fill text-danger me-1"></i>
+                                @(string.IsNullOrEmpty(selectedPetition.BuildingAddress) ? $"{selectedPetition.Lat:F5}, {selectedPetition.Lng:F5}" : selectedPetition.BuildingAddress)
+                            </span>
+                            @if (selectedPetition.HasLocation)
+                            {
+                                <a href="@GetGoogleMapsUrl(selectedPetition.Lat!.Value, selectedPetition.Lng!.Value)" target="_blank" class="btn btn-sm btn-outline-info">
+                                    <i class="bi bi-map"></i> Google Maps
+                                </a>
+                            }
+                        </div>
+                    }
+
+                    <div class="small text-muted mb-3">
+                        <i class="bi bi-info-circle me-1"></i>
+                        Ліміт підписів і термін збору фіксуються регламентом системи та не змінюються модератором вручну.
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(modalError))
+                    {
+                        <div class="alert alert-danger py-2 small">@modalError</div>
+                    }
+
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Коментар модератора / офіційна відповідь</label>
+                        <textarea class="form-control" rows="3" @bind="moderationComment" placeholder="Обов'язково при відхиленні. Для схвалених або розглянутих - публічна відповідь міськради."></textarea>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <button class="btn btn-outline-danger btn-sm" @onclick="DeleteSelected" disabled="@isProcessing">
+                            <i class="bi bi-trash"></i> Видалити
+                        </button>
+
+                        <div class="d-flex flex-wrap gap-2">
+                            @if (selectedPetition.Status == "Pending")
+                            {
+                                <button class="btn btn-danger" @onclick='() => UpdateStatus("Rejected")' disabled="@isProcessing">
+                                    Відхилити
+                                </button>
+                                <button class="btn btn-success fw-bold" @onclick='() => UpdateStatus("Active")' disabled="@isProcessing">
+                                    Схвалити та опублікувати
+                                </button>
+                            }
+                            else if (selectedPetition.Status == "Active")
+                            {
+                                <button class="btn btn-outline-dark" @onclick='() => UpdateStatus("Expired")' disabled="@isProcessing">
+                                    Прострочено
+                                </button>
+                                <button class="btn btn-danger" @onclick='() => UpdateStatus("Rejected")' disabled="@isProcessing">
+                                    Відхилити
+                                </button>
+                                <button class="btn btn-warning fw-bold text-dark" @onclick='() => UpdateStatus("UnderReview")' disabled="@isProcessing">
+                                    На розгляд
+                                </button>
+                            }
+                            else if (selectedPetition.Status == "UnderReview")
+                            {
+                                <button class="btn btn-danger" @onclick='() => UpdateStatus("Rejected")' disabled="@isProcessing">
+                                    Відхилити з відповіддю
+                                </button>
+                                <button class="btn btn-success fw-bold" @onclick='() => UpdateStatus("Approved")' disabled="@isProcessing">
+                                    Підтримати ініціативу
+                                </button>
+                            }
+                            else
+                            {
+                                <button class="btn btn-primary" @onclick="() => UpdateStatus(selectedPetition.Status)" disabled="@isProcessing">
+                                    Оновити коментар
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<PetitionModel> petitions = new();
+    private bool isLoading = true;
+    private string loadError = "";
+    private bool includeSynthetic = true;
+    private string activeTab = "Pending";
+    private string searchQuery = "";
+
+    private PetitionModel? selectedPetition;
+    private bool showModal = false;
+    private string moderationComment = "";
+    private string modalError = "";
+    private bool isProcessing = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPetitions();
+    }
+
+    private async Task LoadPetitions()
+    {
+        isLoading = true;
+        loadError = "";
+        try
+        {
+            var result = await Http.GetFromJsonAsync<List<PetitionModel>>($"api/petitions/admin?includeSynthetic={includeSynthetic.ToString().ToLowerInvariant()}");
+            petitions = result ?? new();
+        }
+        catch
+        {
+            loadError = "Не вдалося завантажити петиції для модерації.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task OnToggleSynthetic(ChangeEventArgs e)
+    {
+        includeSynthetic = e.Value is bool b && b;
+        await LoadPetitions();
+    }
+
+    private IEnumerable<PetitionModel> GetFilteredPetitions()
+    {
+        var filtered = petitions.Where(p => p.Status == activeTab);
+
+        if (!string.IsNullOrWhiteSpace(searchQuery))
+        {
+            var q = searchQuery.Trim().ToLower();
+            filtered = filtered.Where(p =>
+                p.TrackingNumber.ToLower().Contains(q) ||
+                p.Title.ToLower().Contains(q) ||
+                p.Category.ToLower().Contains(q) ||
+                p.Description.ToLower().Contains(q));
+        }
+
+        return filtered;
+    }
+
+    private void OpenModal(PetitionModel petition)
+    {
+        selectedPetition = petition;
+        moderationComment = petition.ModerationComment ?? "";
+        modalError = "";
+        showModal = true;
+    }
+
+    private void CloseModal()
+    {
+        showModal = false;
+        selectedPetition = null;
+        modalError = "";
+    }
+
+    private async Task UpdateStatus(string newStatus)
+    {
+        if (selectedPetition == null) return;
+
+        modalError = "";
+        if (newStatus == "Rejected" && string.IsNullOrWhiteSpace(moderationComment))
+        {
+            modalError = "Для відхилення петиції обов'язково вкажіть причину.";
+            return;
+        }
+
+        isProcessing = true;
+        try
+        {
+            var payload = new
+            {
+                Status = newStatus,
+                ModerationComment = moderationComment
+            };
+
+            var response = await Http.PutAsJsonAsync($"api/petitions/{selectedPetition.Id}/status", payload);
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadPetitions();
+                CloseModal();
+            }
+            else
+            {
+                modalError = await ReadErrorMessageAsync(response, "Не вдалося оновити статус.");
+            }
+        }
+        catch
+        {
+            modalError = "Помилка з'єднання з сервером.";
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private async Task DeleteSelected()
+    {
+        if (selectedPetition == null) return;
+
+        var confirmed = await JS.InvokeAsync<bool>("confirm", $"Видалити петицію {selectedPetition.TrackingNumber}?");
+        if (!confirmed) return;
+
+        isProcessing = true;
+        modalError = "";
+        try
+        {
+            var response = await Http.DeleteAsync($"api/petitions/{selectedPetition.Id}");
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadPetitions();
+                CloseModal();
+            }
+            else
+            {
+                modalError = await ReadErrorMessageAsync(response, "Не вдалося видалити петицію.");
+            }
+        }
+        catch
+        {
+            modalError = "Помилка з'єднання з сервером.";
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+
+    private static string GetGoogleMapsUrl(double lat, double lng)
+    {
+        return $"https://www.google.com/maps/search/?api=1&query={lat.ToString(CultureInfo.InvariantCulture)},{lng.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    private static async Task<string> ReadErrorMessageAsync(HttpResponseMessage response, string fallback)
+    {
+        try
+        {
+            var text = await response.Content.ReadAsStringAsync();
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                using var doc = JsonDocument.Parse(text);
+                if (doc.RootElement.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
+                {
+                    return msg.GetString() ?? fallback;
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return fallback;
+    }
+}

@@ -1,0 +1,801 @@
+@page "/initiatives"
+@using System.Globalization
+@using System.Text.Json
+@using CityCrm.AdminUI.Models
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<PageTitle>Петиції та ініціативи | CityCrm</PageTitle>
+
+<div class="container py-4" style="max-width: 1050px;">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 gap-2">
+        <div>
+            <h2 class="fw-bold text-dark mb-1"><i class="bi bi-megaphone-fill text-primary"></i> Петиції та ініціативи</h2>
+            <p class="text-muted mb-0">Подавайте пропозиції щодо розвитку міста, підтримуйте актуальні звернення та відстежуйте статус розгляду.</p>
+        </div>
+    </div>
+
+    <ul class="nav nav-pills mb-4 bg-light p-2 rounded shadow-sm gap-2">
+        <li class="nav-item">
+            <button class="nav-link @(activeTab == "list" ? "active" : "")" @onclick='() => activeTab = "list"'>
+                <i class="bi bi-card-list me-1"></i> Активні та розглянуті
+            </button>
+        </li>
+        <AuthorizeView>
+            <NotAuthorized>
+                <li class="nav-item">
+                    <button class="nav-link @(activeTab == "create" ? "active" : "")" @onclick='() => activeTab = "create"'>
+                        <i class="bi bi-plus-circle me-1"></i> Подати ініціативу
+                    </button>
+                </li>
+            </NotAuthorized>
+        </AuthorizeView>
+        <li class="nav-item">
+            <button class="nav-link @(activeTab == "track" ? "active" : "")" @onclick='() => activeTab = "track"'>
+                <i class="bi bi-search me-1"></i> Перевірити за кодом
+            </button>
+        </li>
+    </ul>
+
+    @if (!string.IsNullOrEmpty(pageSuccessMessage))
+    {
+        <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+            <i class="bi bi-check-circle-fill me-2"></i>@pageSuccessMessage
+            <button type="button" class="btn-close" @onclick="() => pageSuccessMessage = string.Empty"></button>
+        </div>
+    }
+
+    @if (activeTab == "list")
+    {
+        <AuthorizeView Roles="GrandAdmin, Admin">
+            <Authorized>
+                <div class="alert alert-light border small mb-3">
+                    <i class="bi bi-shield-lock me-1"></i> Ви увійшли як адміністратор. Подача та підписання доступні лише в публічному режимі, а управління - у розділі <a href="petitions-moderation">Модерація петицій</a>.
+                </div>
+            </Authorized>
+        </AuthorizeView>
+
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-body">
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-5">
+                        <label class="form-label small text-muted mb-1">Пошук</label>
+                        <input type="text" class="form-control" placeholder="Назва, опис або код PET-..." @bind="searchQuery" @bind:event="oninput" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small text-muted mb-1">Категорія</label>
+                        <select class="form-select" @bind="selectedCategory">
+                            <option value="">Усі категорії</option>
+                            @foreach (var cat in PetitionUiHelper.Categories)
+                            {
+                                <option value="@cat">@cat</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small text-muted mb-1">Статус</label>
+                        <select class="form-select" @bind="selectedStatus">
+                            <option value="">Усі публічні</option>
+                            <option value="Active">Збір підписів</option>
+                            <option value="UnderReview">На розгляді</option>
+                            <option value="Approved">Підтримано</option>
+                            <option value="Expired">Прострочено</option>
+                        </select>
+                    </div>
+                    <div class="col-md-1 d-grid">
+                        <button class="btn btn-outline-secondary" title="Оновити" @onclick="LoadPetitions">
+                            <i class="bi bi-arrow-clockwise"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @if (isLoading)
+        {
+            <div class="alert alert-info">Завантаження петицій...</div>
+        }
+        else if (!string.IsNullOrEmpty(loadError))
+        {
+            <div class="alert alert-danger">@loadError</div>
+        }
+        else
+        {
+            var filtered = GetFilteredPetitions().ToList();
+            if (!filtered.Any())
+            {
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body text-center py-5 text-muted">
+                        <i class="bi bi-inbox display-5 d-block mb-2"></i>
+                        Петицій за вибраними фільтрами поки немає.
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="row g-3">
+                    @foreach (var petition in filtered)
+                    {
+                        <div class="col-12 col-lg-6">
+                            <div class="card h-100 border-0 shadow-sm">
+                                <div class="card-body d-flex flex-column p-4">
+                                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                        <div class="d-flex flex-wrap gap-1">
+                                            <span class="badge @PetitionUiHelper.GetStatusBadgeClass(petition.Status)">
+                                                <i class="bi @PetitionUiHelper.GetStatusIcon(petition.Status) me-1"></i>@PetitionUiHelper.GetStatusText(petition.Status)
+                                            </span>
+                                            <span class="badge bg-light text-dark border">@petition.Category</span>
+                                            @if (petition.HasLocation || !string.IsNullOrEmpty(petition.BuildingAddress))
+                                            {
+                                                <span class="badge bg-info bg-opacity-10 text-info border border-info-subtle">
+                                                    <i class="bi bi-geo-alt-fill me-1"></i>Локальна
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-secondary bg-opacity-10 text-secondary border">Загальноміська</span>
+                                            }
+                                        </div>
+                                        <small class="text-primary fw-semibold copyable-text text-nowrap" title="Копіювати код" @onclick='() => JS.InvokeVoidAsync("copyToClipboard", petition.TrackingNumber)'>
+                                            @petition.TrackingNumber <i class="bi bi-files"></i>
+                                        </small>
+                                    </div>
+
+                                    <h5 class="fw-bold mb-2">@petition.Title</h5>
+                                    <p class="text-muted small mb-3 flex-grow-1" style="display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;">
+                                        @petition.Description
+                                    </p>
+
+                                    @if (!string.IsNullOrEmpty(petition.BuildingAddress))
+                                    {
+                                        <div class="small text-secondary mb-2">
+                                            <i class="bi bi-building me-1"></i>@petition.BuildingAddress
+                                        </div>
+                                    }
+
+                                    <div class="mb-3">
+                                        <div class="d-flex justify-content-between small mb-1">
+                                            <span class="fw-semibold">@petition.CurrentSignatures / @petition.TargetSignatures підписів</span>
+                                            <span class="text-muted">до @PetitionUiHelper.FormatLocalDate(petition.Deadline)</span>
+                                        </div>
+                                        <div class="progress" style="height: 8px;">
+                                            <div class="progress-bar @(petition.ProgressPercent >= 100 ? "bg-success" : "bg-primary")" style="width: @petition.ProgressPercent%"></div>
+                                        </div>
+                                    </div>
+
+                                    <div class="d-flex gap-2 mt-auto">
+                                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => OpenDetailsModal(petition)">
+                                            Детальніше
+                                        </button>
+                                        <AuthorizeView>
+                                            <NotAuthorized>
+                                                @if (petition.Status == "Active")
+                                                {
+                                                    <button class="btn btn-primary btn-sm ms-auto px-3" @onclick="() => OpenVoteModal(petition)">
+                                                        <i class="bi bi-pen me-1"></i> Підтримати
+                                                    </button>
+                                                }
+                                            </NotAuthorized>
+                                        </AuthorizeView>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    }
+    else if (activeTab == "create")
+    {
+        <AuthorizeView>
+            <NotAuthorized Context="authContext">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body p-4">
+                        <h5 class="fw-bold mb-3"><i class="bi bi-pencil-square text-primary me-1"></i> Нова петиція / пропозиція</h5>
+                        <p class="text-muted small mb-4">Після подачі ініціатива проходить модерацію. Збережіть трекінг-код, щоб відстежувати її статус.</p>
+
+                        @if (!string.IsNullOrEmpty(createdTrackingNumber))
+                        {
+                            <div class="alert alert-success shadow-sm">
+                                <h6 class="fw-bold mb-2"><i class="bi bi-check-circle-fill me-1"></i> Ініціативу подано на модерацію!</h6>
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <span>Ваш код відстеження:</span>
+                                    <span class="badge bg-dark fs-6 copyable-text" title="Копіювати код" @onclick='() => JS.InvokeVoidAsync("copyToClipboard", createdTrackingNumber)'>
+                                        @createdTrackingNumber <i class="bi bi-files ms-1"></i>
+                                    </span>
+                                </div>
+                                <div class="small mt-2">Ваш голос як автора одразу зараховано як перший підпис.</div>
+                            </div>
+                        }
+
+                        @if (!string.IsNullOrEmpty(createError))
+                        {
+                            <div class="alert alert-danger">@createError</div>
+                        }
+
+                        <EditForm Model="createForm" OnValidSubmit="SubmitPetition">
+                            <DataAnnotationsValidator />
+
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold">Назва петиції</label>
+                                <InputText class="form-control" @bind-Value="createForm.Title" placeholder="Наприклад: Облаштувати освітлення та пандус біля входу в школу" />
+                                <ValidationMessage For="() => createForm.Title" class="text-danger small" />
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold">Категорія</label>
+                                <InputSelect class="form-select" @bind-Value="createForm.Category">
+                                    <option value="">Оберіть категорію...</option>
+                                    @foreach (var cat in PetitionUiHelper.Categories)
+                                    {
+                                        <option value="@cat">@cat</option>
+                                    }
+                                </InputSelect>
+                                <ValidationMessage For="() => createForm.Category" class="text-danger small" />
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label fw-semibold">Детальний опис проблеми та пропозиція</label>
+                                <InputTextArea class="form-control" rows="5" @bind-Value="createForm.Description" placeholder="Опишіть, що саме потрібно змінити та чому це важливо для громади..." />
+                                <ValidationMessage For="() => createForm.Description" class="text-danger small" />
+                            </div>
+
+                            <div class="p-3 bg-light rounded border mb-4">
+                                <div class="form-check form-switch mb-2">
+                                    <input class="form-check-input" type="checkbox" id="isLocalSwitch" @bind="isLocalPetition" />
+                                    <label class="form-check-label fw-semibold" for="isLocalSwitch">
+                                        Прив'язати до конкретної будівлі або точки (локальна ініціатива)
+                                    </label>
+                                </div>
+
+                                @if (isLocalPetition)
+                                {
+                                    <div class="row g-3 mt-1">
+                                        <div class="col-12">
+                                            <label class="form-label small text-muted">Будівля з реєстру (необов'язково)</label>
+                                            <select class="form-select" value="@(createForm.BuildingId?.ToString() ?? "")" @onchange="OnBuildingSelected">
+                                                <option value="">Не прив'язувати до будівлі</option>
+                                                @foreach (var b in buildingOptions)
+                                                {
+                                                    <option value="@b.Id">@b.Address</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small text-muted">Широта Lat (необов'язково)</label>
+                                            <InputNumber class="form-control" @bind-Value="createForm.Lat" placeholder="51.4938" />
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small text-muted">Довгота Lng (необов'язково)</label>
+                                            <InputNumber class="form-control" @bind-Value="createForm.Lng" placeholder="31.2953" />
+                                        </div>
+                                        <div class="col-12">
+                                            <div class="form-text">Якщо обрати будівлю й залишити координати порожніми, точка підтягнеться автоматично з геометрії реєстру.</div>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="p-3 bg-light rounded border mb-4">
+                                <h6 class="fw-bold mb-2"><i class="bi bi-shield-check text-primary me-1"></i> Верифікація автора</h6>
+                                <div class="small text-muted mb-3">
+                                    У продакшені підключається BankID НБУ, КЕП або Дія.Підпис через <code>IIdentityVerifier</code>.
+                                    У прототипі працює <code>MockIdentityVerifier</code> (тестовий код: <strong>123456</strong>).
+                                    Зберігається лише солоний HMAC-SHA256 хеш, а ваш підпис автоматично зараховується першим.
+                                </div>
+                                <div class="row g-3">
+                                    <div class="col-md-7">
+                                        <label class="form-label fw-semibold small">Ідентифікатор (email, телефон або тестовий ID)</label>
+                                        <InputText class="form-control" @bind-Value="createForm.Identifier" placeholder="user@example.com або +380..." />
+                                        <ValidationMessage For="() => createForm.Identifier" class="text-danger small" />
+                                    </div>
+                                    <div class="col-md-5">
+                                        <label class="form-label fw-semibold small">Код підтвердження</label>
+                                        <InputText class="form-control" @bind-Value="createForm.VerificationCode" placeholder="123456" />
+                                        <ValidationMessage For="() => createForm.VerificationCode" class="text-danger small" />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <button type="submit" class="btn btn-primary px-4 rounded-pill" disabled="@isSubmittingCreate">
+                                @if (isSubmittingCreate)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1"></span>
+                                }
+                                Надіслати на модерацію
+                            </button>
+                        </EditForm>
+                    </div>
+                </div>
+            </NotAuthorized>
+            <Authorized>
+                <div class="alert alert-light border">
+                    <i class="bi bi-shield-lock me-1"></i> Подача нових ініціатив доступна лише в публічному режимі. Управління петиціями - у розділі <a href="petitions-moderation">Модерація петицій</a>.
+                </div>
+            </Authorized>
+        </AuthorizeView>
+    }
+    else if (activeTab == "track")
+    {
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-body p-4">
+                <h5 class="fw-bold mb-2"><i class="bi bi-search text-primary"></i> Перевірити статус петиції</h5>
+                <p class="text-muted small">Введіть трекінг-код (наприклад, PET-2612-A3F9).</p>
+                <div class="input-group" style="max-width: 450px;">
+                    <input type="text" class="form-control" placeholder="PET-..." @bind="trackingCode" @bind:event="oninput" @onkeyup="HandleTrackingEnter" />
+                    <button class="btn btn-primary" @onclick="CheckStatus" disabled="@isChecking">
+                        @if (isChecking)
+                        {
+                            <span class="spinner-border spinner-border-sm"></span>
+                        }
+                        else
+                        {
+                            <span>Перевірити</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        @if (trackingResult != null)
+        {
+            <div class="card border-0 shadow-sm">
+                <div class="card-body p-4">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 border-bottom pb-2">
+                        <h5 class="fw-bold mb-0">Петиція @trackingResult.TrackingNumber</h5>
+                        <span class="badge @PetitionUiHelper.GetStatusBadgeClass(trackingResult.Status) fs-6">
+                            <i class="bi @PetitionUiHelper.GetStatusIcon(trackingResult.Status) me-1"></i>@PetitionUiHelper.GetStatusText(trackingResult.Status)
+                        </span>
+                    </div>
+
+                    <h5 class="fw-bold">@trackingResult.Title</h5>
+                    <p class="text-muted small mb-2">Категорія: <span class="fw-semibold text-dark">@trackingResult.Category</span></p>
+                    <p class="border-start border-3 border-secondary ps-3 mb-3" style="white-space: pre-line;">@trackingResult.Description</p>
+
+                    @if (!string.IsNullOrEmpty(trackingResult.BuildingAddress))
+                    {
+                        <p class="small text-secondary mb-3"><i class="bi bi-building me-1"></i>@trackingResult.BuildingAddress</p>
+                    }
+
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span class="fw-semibold">Підписи: @trackingResult.CurrentSignatures / @trackingResult.TargetSignatures</span>
+                            <span class="text-muted">Дедлайн: @PetitionUiHelper.FormatLocalDate(trackingResult.Deadline)</span>
+                        </div>
+                        <div class="progress" style="height: 10px;">
+                            <div class="progress-bar @(trackingResult.ProgressPercent >= 100 ? "bg-success" : "bg-primary")" style="width: @trackingResult.ProgressPercent%"></div>
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(trackingResult.ModerationComment))
+                    {
+                        <div class="alert @(trackingResult.Status == "Rejected" ? "alert-danger" : "alert-info") mb-3">
+                            <h6 class="fw-bold mb-1"><i class="bi bi-building me-1"></i>Офіційна відповідь / коментар модератора:</h6>
+                            <span>@trackingResult.ModerationComment</span>
+                        </div>
+                    }
+
+                    <AuthorizeView>
+                        <NotAuthorized>
+                            @if (trackingResult.Status == "Active")
+                            {
+                                <button class="btn btn-primary rounded-pill px-4" @onclick="() => OpenVoteModal(trackingResult)">
+                                    <i class="bi bi-pen me-1"></i> Підтримати петицію
+                                </button>
+                            }
+                        </NotAuthorized>
+                    </AuthorizeView>
+                </div>
+            </div>
+        }
+        else if (!string.IsNullOrEmpty(trackingError))
+        {
+            <div class="alert alert-danger shadow-sm text-center fw-semibold">@trackingError</div>
+        }
+    }
+</div>
+
+@if (detailsPetition != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.6);">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-light">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0">@detailsPetition.Title</h5>
+                        <small class="text-muted">@detailsPetition.TrackingNumber · @detailsPetition.Category</small>
+                    </div>
+                    <button type="button" class="btn-close" @onclick="() => detailsPetition = null"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                        <span class="badge @PetitionUiHelper.GetStatusBadgeClass(detailsPetition.Status)">
+                            @PetitionUiHelper.GetStatusText(detailsPetition.Status)
+                        </span>
+                        <span class="badge bg-light text-dark border">Створено: @PetitionUiHelper.FormatLocalDate(detailsPetition.CreatedAt)</span>
+                        <span class="badge bg-light text-dark border">До: @PetitionUiHelper.FormatLocalDate(detailsPetition.Deadline)</span>
+                    </div>
+
+                    <p style="white-space: pre-line;">@detailsPetition.Description</p>
+
+                    @if (!string.IsNullOrEmpty(detailsPetition.BuildingAddress) || detailsPetition.HasLocation)
+                    {
+                        <div class="p-3 bg-light rounded border mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div>
+                                <div class="fw-semibold small"><i class="bi bi-geo-alt-fill text-danger me-1"></i>Локальна прив'язка</div>
+                                <div class="small text-muted">
+                                    @(string.IsNullOrEmpty(detailsPetition.BuildingAddress) ? $"{detailsPetition.Lat:F5}, {detailsPetition.Lng:F5}" : detailsPetition.BuildingAddress)
+                                </div>
+                            </div>
+                            @if (detailsPetition.HasLocation)
+                            {
+                                <a href="@GetGoogleMapsUrl(detailsPetition.Lat!.Value, detailsPetition.Lng!.Value)" target="_blank" class="btn btn-sm btn-outline-primary">
+                                    <i class="bi bi-map me-1"></i>Google Maps
+                                </a>
+                            }
+                        </div>
+                    }
+
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span class="fw-semibold">@detailsPetition.CurrentSignatures / @detailsPetition.TargetSignatures підписів</span>
+                            <span>@detailsPetition.ProgressPercent%</span>
+                        </div>
+                        <div class="progress" style="height: 10px;">
+                            <div class="progress-bar @(detailsPetition.ProgressPercent >= 100 ? "bg-success" : "bg-primary")" style="width: @detailsPetition.ProgressPercent%"></div>
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(detailsPetition.ModerationComment))
+                    {
+                        <div class="alert alert-info mb-0">
+                            <strong>Відповідь міськради:</strong> @detailsPetition.ModerationComment
+                        </div>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" @onclick="() => detailsPetition = null">Закрити</button>
+                    <AuthorizeView>
+                        <NotAuthorized>
+                            @if (detailsPetition.Status == "Active")
+                            {
+                                <button class="btn btn-primary" @onclick="() => OpenVoteModal(detailsPetition)">
+                                    <i class="bi bi-pen me-1"></i> Підтримати
+                                </button>
+                            }
+                        </NotAuthorized>
+                    </AuthorizeView>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (voteTarget != null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.65);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-light">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-shield-check text-primary me-1"></i> Підписання петиції</h5>
+                    <button type="button" class="btn-close" @onclick="CloseVoteModal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="fw-semibold mb-2">@voteTarget.Title</div>
+
+                    <div class="alert alert-secondary small">
+                        У продакшені тут підключається BankID НБУ, КЕП або Дія.Підпис через інтерфейс <code>IIdentityVerifier</code>.
+                        У навчальному прототипі працює <code>MockIdentityVerifier</code> (тестовий код: <strong>123456</strong>).
+                        Персональні дані не зберігаються: у БД записується лише солоний HMAC-SHA256 хеш.
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(voteError))
+                    {
+                        <div class="alert alert-danger py-2 small">@voteError</div>
+                    }
+
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold small">Ідентифікатор (email, телефон або тестовий ID)</label>
+                        <input type="text" class="form-control" @bind="voteIdentifier" placeholder="user@example.com або +380..." />
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label fw-semibold small">Код підтвердження</label>
+                        <input type="text" class="form-control" @bind="voteCode" placeholder="123456" />
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" @onclick="CloseVoteModal">Скасувати</button>
+                    <button class="btn btn-primary" @onclick="SubmitVote" disabled="@isSubmittingVote">
+                        @if (isSubmittingVote)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                        }
+                        Підтвердити підпис
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string activeTab = "list";
+    private List<PetitionModel> petitions = new();
+    private List<BuildingOptionModel> buildingOptions = new();
+    private bool isLoading = true;
+    private string loadError = "";
+    private string pageSuccessMessage = "";
+
+    private string searchQuery = "";
+    private string selectedCategory = "";
+    private string selectedStatus = "";
+
+    private CreatePetitionFormModel createForm = new();
+    private bool isLocalPetition = false;
+    private bool isSubmittingCreate = false;
+    private string createError = "";
+    private string createdTrackingNumber = "";
+
+    private string trackingCode = "";
+    private PetitionModel? trackingResult;
+    private string trackingError = "";
+    private bool isChecking = false;
+
+    private PetitionModel? detailsPetition;
+    private PetitionModel? voteTarget;
+    private string voteIdentifier = "";
+    private string voteCode = "";
+    private string voteError = "";
+    private bool isSubmittingVote = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.WhenAll(LoadPetitions(), LoadBuildings());
+    }
+
+    private async Task LoadPetitions()
+    {
+        isLoading = true;
+        loadError = "";
+        try
+        {
+            var result = await Http.GetFromJsonAsync<List<PetitionModel>>("api/petitions");
+            petitions = result ?? new();
+        }
+        catch
+        {
+            loadError = "Не вдалося завантажити список петицій.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task LoadBuildings()
+    {
+        try
+        {
+            var result = await Http.GetFromJsonAsync<List<BuildingOptionModel>>("api/petitions/buildings");
+            buildingOptions = result ?? new();
+        }
+        catch
+        {
+            buildingOptions = new();
+        }
+    }
+
+    private IEnumerable<PetitionModel> GetFilteredPetitions()
+    {
+        var query = petitions.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(selectedCategory))
+        {
+            query = query.Where(p => p.Category == selectedCategory);
+        }
+
+        if (!string.IsNullOrWhiteSpace(selectedStatus))
+        {
+            query = query.Where(p => p.Status == selectedStatus);
+        }
+
+        if (!string.IsNullOrWhiteSpace(searchQuery))
+        {
+            var q = searchQuery.Trim().ToLower();
+            query = query.Where(p =>
+                p.Title.ToLower().Contains(q) ||
+                p.Description.ToLower().Contains(q) ||
+                p.TrackingNumber.ToLower().Contains(q) ||
+                p.Category.ToLower().Contains(q));
+        }
+
+        return query;
+    }
+
+    private void OnBuildingSelected(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var buildingId))
+        {
+            createForm.BuildingId = buildingId;
+            var building = buildingOptions.FirstOrDefault(b => b.Id == buildingId);
+            if (building?.Lat != null && building.Lng != null)
+            {
+                createForm.Lat = building.Lat;
+                createForm.Lng = building.Lng;
+            }
+        }
+        else
+        {
+            createForm.BuildingId = null;
+        }
+    }
+
+    private async Task SubmitPetition()
+    {
+        createError = "";
+        createdTrackingNumber = "";
+        isSubmittingCreate = true;
+
+        try
+        {
+            var payload = new
+            {
+                Title = createForm.Title,
+                Category = createForm.Category,
+                Description = createForm.Description,
+                BuildingId = isLocalPetition ? createForm.BuildingId : null,
+                Lat = isLocalPetition ? createForm.Lat : null,
+                Lng = isLocalPetition ? createForm.Lng : null,
+                Identifier = createForm.Identifier,
+                VerificationCode = createForm.VerificationCode
+            };
+
+            var response = await Http.PostAsJsonAsync("api/petitions", payload);
+            if (response.IsSuccessStatusCode)
+            {
+                var created = await response.Content.ReadFromJsonAsync<PetitionCreatedResponse>();
+                createdTrackingNumber = created?.TrackingNumber ?? "";
+                createForm = new();
+                isLocalPetition = false;
+            }
+            else
+            {
+                createError = await ReadErrorMessageAsync(response, "Не вдалося надіслати петицію.");
+            }
+        }
+        catch
+        {
+            createError = "Помилка з'єднання з сервером.";
+        }
+        finally
+        {
+            isSubmittingCreate = false;
+        }
+    }
+
+    private async Task CheckStatus()
+    {
+        if (string.IsNullOrWhiteSpace(trackingCode)) return;
+
+        isChecking = true;
+        trackingError = "";
+        trackingResult = null;
+
+        try
+        {
+            var response = await Http.GetAsync($"api/petitions/tracking/{Uri.EscapeDataString(trackingCode.Trim())}");
+            if (response.IsSuccessStatusCode)
+            {
+                trackingResult = await response.Content.ReadFromJsonAsync<PetitionModel>();
+            }
+            else
+            {
+                trackingError = await ReadErrorMessageAsync(response, "Петицію з таким кодом не знайдено.");
+            }
+        }
+        catch
+        {
+            trackingError = "Помилка з'єднання з сервером.";
+        }
+        finally
+        {
+            isChecking = false;
+        }
+    }
+
+    private async Task HandleTrackingEnter(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await CheckStatus();
+    }
+
+    private void OpenDetailsModal(PetitionModel petition)
+    {
+        detailsPetition = petition;
+    }
+
+    private void OpenVoteModal(PetitionModel petition)
+    {
+        detailsPetition = null;
+        voteTarget = petition;
+        voteIdentifier = "";
+        voteCode = "";
+        voteError = "";
+    }
+
+    private void CloseVoteModal()
+    {
+        voteTarget = null;
+        voteError = "";
+    }
+
+    private async Task SubmitVote()
+    {
+        if (voteTarget == null) return;
+
+        isSubmittingVote = true;
+        voteError = "";
+
+        try
+        {
+            var payload = new
+            {
+                Identifier = voteIdentifier,
+                VerificationCode = voteCode
+            };
+
+            var response = await Http.PostAsJsonAsync($"api/petitions/{voteTarget.Id}/vote", payload);
+            if (response.IsSuccessStatusCode)
+            {
+                var result = await response.Content.ReadFromJsonAsync<PetitionVoteResponse>();
+                if (trackingResult != null && trackingResult.Id == voteTarget.Id && result != null)
+                {
+                    trackingResult.CurrentSignatures = result.CurrentSignatures;
+                    trackingResult.Status = result.Status;
+                }
+
+                pageSuccessMessage = result?.Message ?? "Ваш голос враховано!";
+                voteTarget = null;
+                await LoadPetitions();
+            }
+            else
+            {
+                voteError = await ReadErrorMessageAsync(response, "Не вдалося зарахувати голос.");
+            }
+        }
+        catch
+        {
+            voteError = "Помилка з'єднання з сервером.";
+        }
+        finally
+        {
+            isSubmittingVote = false;
+        }
+    }
+
+    private static string GetGoogleMapsUrl(double lat, double lng)
+    {
+        return $"https://www.google.com/maps/search/?api=1&query={lat.ToString(CultureInfo.InvariantCulture)},{lng.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    private static async Task<string> ReadErrorMessageAsync(HttpResponseMessage response, string fallback)
+    {
+        try
+        {
+            var text = await response.Content.ReadAsStringAsync();
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                using var doc = JsonDocument.Parse(text);
+                if (doc.RootElement.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String)
+                {
+                    return msg.GetString() ?? fallback;
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return fallback;
+    }
+}

@@ -44,6 +44,9 @@ namespace CityCrm.Api.Entities
 
         public bool IsSynthetic { get; set; } = false;
 
+        [MaxLength(64)]
+        public string? AuthorHash { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? ReviewedAt { get; set; }
 
