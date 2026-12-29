@@ -237,9 +237,61 @@
 
                             <div class="mb-3">
                                 <label class="form-label fw-semibold">Детальний опис проблеми та пропозиція</label>
-                                <InputTextArea class="form-control" rows="5" @bind-Value="createForm.Description" placeholder="Опишіть, що саме потрібно змінити та чому це важливо для громади..." />
+                                <InputTextArea class="form-control" rows="5" @bind-Value="createForm.Description" @oninput="OnDescriptionChanged" placeholder="Опишіть, що саме потрібно змінити та чому це важливо для громади..." />
                                 <ValidationMessage For="() => createForm.Description" class="text-danger small" />
                             </div>
+
+                            <div class="d-flex justify-content-end mb-2">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="CheckSimilarAsync" disabled="@isCheckingSimilar">
+                                    <i class="bi bi-search me-1"></i> Перевірити схожі звернення
+                                </button>
+                            </div>
+
+                            @if (isCheckingSimilar)
+                            {
+                                <div class="small text-muted mb-3">
+                                    <span class="spinner-border spinner-border-sm me-1"></span> Перевірка схожих звернень поруч...
+                                </div>
+                            }
+                            else if (similarItems.Any())
+                            {
+                                <div class="alert alert-warning border-warning shadow-sm mb-3">
+                                    <div class="fw-bold mb-2">
+                                        <i class="bi bi-exclamation-triangle-fill me-1"></i> Схоже, така проблема вже є:
+                                    </div>
+                                    <div class="d-flex flex-column gap-2">
+                                        @foreach (var sim in similarItems)
+                                        {
+                                            <div class="d-flex justify-content-between align-items-center bg-white rounded p-2 border flex-wrap gap-2">
+                                                <div class="small">
+                                                    <span class="badge @(sim.EntityType == "Petition" ? "bg-primary" : "bg-danger") me-1">
+                                                        @(sim.EntityType == "Petition" ? "Петиція" : "Інцидент")
+                                                    </span>
+                                                    <span class="fw-semibold">@sim.Title</span>
+                                                    @if (sim.DistanceMeters.HasValue)
+                                                    {
+                                                        <span class="text-muted ms-1">(~@sim.DistanceMeters м)</span>
+                                                    }
+                                                    @if (sim.EntityType == "Petition")
+                                                    {
+                                                        <span class="text-muted ms-1">· @sim.Votes голосів</span>
+                                                    }
+                                                </div>
+                                                @if (sim.EntityType == "Petition")
+                                                {
+                                                    <button type="button" class="btn btn-sm btn-outline-primary" @onclick="() => JumpToSimilarPetition(sim.TrackingNumber)">
+                                                        Переглянути / підтримати
+                                                    </button>
+                                                }
+                                                else
+                                                {
+                                                    <span class="badge bg-light text-dark border">@sim.TrackingNumber</span>
+                                                }
+                                            </div>
+                                        }
+                                    </div>
+                                </div>
+                            }
 
                             <div class="p-3 bg-light rounded border mb-4">
                                 <div class="form-check form-switch mb-2">
@@ -549,6 +601,10 @@
     private string voteError = "";
     private bool isSubmittingVote = false;
 
+    private List<SimilarItemUiModel> similarItems = new();
+    private bool isCheckingSimilar = false;
+    private CancellationTokenSource? _similarCts;
+
     protected override async Task OnInitializedAsync()
     {
         await Task.WhenAll(LoadPetitions(), LoadBuildings());
@@ -629,6 +685,62 @@
         {
             createForm.BuildingId = null;
         }
+    }
+
+    private async Task OnDescriptionChanged(ChangeEventArgs e)
+    {
+        _similarCts?.Cancel();
+        _similarCts = new CancellationTokenSource();
+        var token = _similarCts.Token;
+        try
+        {
+            await Task.Delay(500, token);
+            await CheckSimilarAsync();
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private async Task CheckSimilarAsync()
+    {
+        var queryText = $"{createForm.Title} {createForm.Description}".Trim();
+        if (queryText.Length < 6)
+        {
+            similarItems = new();
+            return;
+        }
+
+        isCheckingSimilar = true;
+        StateHasChanged();
+
+        try
+        {
+            var url = $"api/clusters/similar?text={Uri.EscapeDataString(queryText)}&includeSynthetic=true";
+            if (isLocalPetition && createForm.Lat.HasValue && createForm.Lng.HasValue)
+            {
+                url += $"&lat={createForm.Lat.Value.ToString(CultureInfo.InvariantCulture)}&lng={createForm.Lng.Value.ToString(CultureInfo.InvariantCulture)}";
+            }
+
+            var result = await Http.GetFromJsonAsync<List<SimilarItemUiModel>>(url);
+            similarItems = result ?? new();
+        }
+        catch
+        {
+            similarItems = new();
+        }
+        finally
+        {
+            isCheckingSimilar = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task JumpToSimilarPetition(string code)
+    {
+        activeTab = "track";
+        trackingCode = code;
+        await CheckStatus();
     }
 
     private async Task SubmitPetition()
@@ -797,5 +909,17 @@
         }
 
         return fallback;
+    }
+
+    private class SimilarItemUiModel
+    {
+        public string EntityType { get; set; } = string.Empty;
+        public int EntityId { get; set; }
+        public string TrackingNumber { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+        public int Votes { get; set; }
+        public double? DistanceMeters { get; set; }
+        public double Similarity { get; set; }
     }
 }
