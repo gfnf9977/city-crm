@@ -1,0 +1,264 @@
+@using Microsoft.AspNetCore.Authorization
+@page "/analytics"
+@attribute [Authorize(Roles = "GrandAdmin, Admin")]
+@using System.Text.Json
+@inject HttpClient Http
+@inject IJSRuntime JS
+
+<PageTitle>Аналітика | CityCrm</PageTitle>
+
+<div class="container-fluid py-4" style="max-width: 1200px;">
+    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1"><i class="bi bi-graph-up-arrow text-primary me-2"></i>Аналітика та кластери проблем</h2>
+            <p class="text-muted mb-0">Зведені метрики реєстру, результати гібридної кластеризації та автоматична аналітична довідка.</p>
+        </div>
+        <div class="d-flex align-items-center gap-3 flex-wrap">
+            <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" id="syntheticToggle" @bind="includeSynthetic" @bind:after="LoadSummary" />
+                <label class="form-check-label small fw-semibold" for="syntheticToggle">Синтетичні демо-дані</label>
+            </div>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="DownloadCsv" disabled="@isLoading">
+                <i class="bi bi-filetype-csv me-1"></i>Експорт CSV
+            </button>
+            <button class="btn btn-primary btn-sm" @onclick="GenerateReport" disabled="@isGeneratingReport">
+                @if (isGeneratingReport)
+                {
+                    <span class="spinner-border spinner-border-sm me-1"></span>
+                }
+                <i class="bi bi-stars me-1"></i>Згенерувати AI-звіт
+            </button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger">@errorMessage</div>
+    }
+
+    @if (isLoading)
+    {
+        <div class="alert alert-info">Завантаження аналітики...</div>
+    }
+    else if (summary != null)
+    {
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="small text-muted">Будівель / з укриттям</div>
+                        <div class="fs-4 fw-bold">@summary.TotalBuildings <span class="text-success fs-6">(@summary.BuildingsWithShelter)</span></div>
+                        <div class="small text-danger">Аварійних/занедбаних: @summary.EmergencyOrAbandonedBuildings</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="small text-muted">Вільних комунальних</div>
+                        <div class="fs-4 fw-bold text-primary">@summary.MunicipalVacantPremises</div>
+                        <div class="small text-muted">Усього приміщень: @summary.TotalPremises</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="small text-muted">Інциденти (вирішено / всього)</div>
+                        <div class="fs-4 fw-bold">@summary.ResolvedIssues / @summary.TotalIssues</div>
+                        <div class="small text-muted">Оцінка: @summary.AvgIssueRating/5 · @summary.AvgResolutionDays дн.</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="small text-muted">Кластери / Петиції</div>
+                        <div class="fs-4 fw-bold text-danger">@summary.TotalClusters</div>
+                        <div class="small text-muted">Активних петицій: @summary.ActivePetitions</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        @if (aiReport != null)
+        {
+            <div class="card border-primary border-opacity-25 shadow-sm mb-4">
+                <div class="card-header bg-primary bg-opacity-10 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <span class="fw-bold text-primary"><i class="bi bi-robot me-1"></i>Автоматична аналітична довідка (@aiReport.Provider)</span>
+                    <small class="text-muted">@aiReport.GeneratedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</small>
+                </div>
+                <div class="card-body">
+                    <div style="white-space: pre-line;">@aiReport.ReportText</div>
+                    <div class="small text-muted mt-3 pt-2 border-top">
+                        Примітка: це автоматична аналітична довідка на основі агрегованих метрик БД без передачі персональних даних, а не автономне управлінське рішення.
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-layers me-1 text-danger"></i>Топ-10 системних кластерів за індексом пріоритетності</span>
+                <span class="badge bg-light text-dark border">@(includeSynthetic ? "З демо-даними" : "Тільки реальні")</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Кластер</th>
+                            <th>Тип</th>
+                            <th class="text-center">Індекс (0-100)</th>
+                            <th class="text-center">Склад</th>
+                            <th class="text-center">Голосів</th>
+                            <th>Будівля поруч</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @if (!summary.TopClusters.Any())
+                        {
+                            <tr>
+                                <td colspan="6" class="text-center text-muted py-4">Кластерів за обраним фільтром немає.</td>
+                            </tr>
+                        }
+                        else
+                        {
+                            @foreach (var c in summary.TopClusters)
+                            {
+                                <tr>
+                                    <td class="fw-semibold">@c.AutoTitle</td>
+                                    <td>
+                                        <span class="badge @(c.ClusterType == "Local" ? "bg-info text-dark" : "bg-secondary")">
+                                            @(c.ClusterType == "Local" ? "Локальний" : "Загальноміський")
+                                        </span>
+                                    </td>
+                                    <td class="text-center">
+                                        <span class="badge @(c.PriorityScore >= 60 ? "bg-danger" : c.PriorityScore >= 35 ? "bg-warning text-dark" : "bg-primary") fs-6">
+                                            @c.PriorityScore
+                                        </span>
+                                    </td>
+                                    <td class="text-center small">@c.IncidentsCount скарг / @c.PetitionsCount пет.</td>
+                                    <td class="text-center fw-semibold">@c.TotalVotes</td>
+                                    <td class="small text-muted">@(c.LinkedBuildingAddress ?? "-")</td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private AnalyticsSummaryUi? summary;
+    private AiReportUi? aiReport;
+    private bool includeSynthetic = true;
+    private bool isLoading = true;
+    private bool isGeneratingReport = false;
+    private string errorMessage = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadSummary();
+    }
+
+    private async Task LoadSummary()
+    {
+        isLoading = true;
+        errorMessage = "";
+        try
+        {
+            summary = await Http.GetFromJsonAsync<AnalyticsSummaryUi>($"api/analytics/summary?includeSynthetic={includeSynthetic.ToString().ToLowerInvariant()}");
+        }
+        catch
+        {
+            errorMessage = "Не вдалося завантажити аналітику.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task GenerateReport()
+    {
+        isGeneratingReport = true;
+        errorMessage = "";
+        try
+        {
+            var resp = await Http.PostAsync($"api/analytics/ai-report?includeSynthetic={includeSynthetic.ToString().ToLowerInvariant()}", null);
+            if (resp.IsSuccessStatusCode)
+            {
+                aiReport = await resp.Content.ReadFromJsonAsync<AiReportUi>();
+            }
+            else
+            {
+                var body = await resp.Content.ReadAsStringAsync();
+                errorMessage = $"Не вдалося згенерувати звіт: {body}";
+            }
+        }
+        catch
+        {
+            errorMessage = "Помилка з'єднання при генерації звіту.";
+        }
+        finally
+        {
+            isGeneratingReport = false;
+        }
+    }
+
+    private async Task DownloadCsv()
+    {
+        try
+        {
+            var resp = await Http.GetAsync($"api/analytics/export/csv?includeSynthetic={includeSynthetic.ToString().ToLowerInvariant()}");
+            if (!resp.IsSuccessStatusCode) return;
+
+            var bytes = await resp.Content.ReadAsByteArrayAsync();
+            var base64 = Convert.ToBase64String(bytes);
+            await JS.InvokeVoidAsync("eval", $"var a=document.createElement('a');a.href='data:text/csv;base64,{base64}';a.download='citycrm_clusters.csv';a.click();");
+        }
+        catch
+        {
+            errorMessage = "Не вдалося завантажити CSV.";
+        }
+    }
+
+    private class AnalyticsSummaryUi
+    {
+        public int TotalBuildings { get; set; }
+        public int BuildingsWithShelter { get; set; }
+        public int EmergencyOrAbandonedBuildings { get; set; }
+        public int TotalPremises { get; set; }
+        public int MunicipalVacantPremises { get; set; }
+        public int InclusivePremises { get; set; }
+        public int TotalIssues { get; set; }
+        public int ResolvedIssues { get; set; }
+        public double AvgIssueRating { get; set; }
+        public double AvgResolutionDays { get; set; }
+        public int TotalPetitions { get; set; }
+        public int ActivePetitions { get; set; }
+        public int TotalClusters { get; set; }
+        public List<ClusterItemUi> TopClusters { get; set; } = new();
+    }
+
+    private class ClusterItemUi
+    {
+        public int Id { get; set; }
+        public string AutoTitle { get; set; } = string.Empty;
+        public string ClusterType { get; set; } = string.Empty;
+        public double PriorityScore { get; set; }
+        public int IncidentsCount { get; set; }
+        public int PetitionsCount { get; set; }
+        public int TotalVotes { get; set; }
+        public string? LinkedBuildingAddress { get; set; }
+    }
+
+    private class AiReportUi
+    {
+        public DateTime GeneratedAt { get; set; }
+        public string Provider { get; set; } = string.Empty;
+        public string ReportText { get; set; } = string.Empty;
+    }
+}
