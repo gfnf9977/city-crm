@@ -1,4 +1,5 @@
 using CityCrm.Api.Data;
+using CityCrm.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -40,6 +41,7 @@ builder.Services.AddCors(options =>
 });
 
 builder.Services.AddHttpClient<CityCrm.Api.Services.OsmService>();
+builder.Services.AddScoped<IIdentityVerifier, MockIdentityVerifier>();
 var app = builder.Build();
 
 app.UseHttpsRedirection();
