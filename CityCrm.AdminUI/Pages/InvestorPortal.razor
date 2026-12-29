@@ -6,7 +6,7 @@
 
 <PageTitle>Інвесторам | CityCrm</PageTitle>
 
-<div class="container py-4" style="max-width: 900px;">
+<div class="container py-4" style="max-width: 980px;">
     <div class="d-flex align-items-center mb-4">
         <i class="bi bi-graph-up-arrow text-success display-4 me-3"></i>
         <div>
@@ -27,8 +27,8 @@
                 }
                 else if (targetPremise != null)
                 {
-                    <div class="alert alert-light border shadow-sm mb-4">
-                        <div class="row">
+                    <div class="alert alert-light border shadow-sm mb-3">
+                        <div class="row align-items-center">
                             <div class="col-md-8">
                                 <h6 class="fw-bold text-dark mb-1">@targetPremise.Building?.FullAddress</h6>
                                 <div class="text-muted small">
@@ -41,6 +41,40 @@
                             </div>
                         </div>
                     </div>
+
+                    @if (targetScore != null)
+                    {
+                        <div class="card border-0 bg-light mb-4">
+                            <div class="card-body p-3">
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                    <span class="fw-bold small text-dark"><i class="bi bi-speedometer2 text-success me-1"></i>Індекс інвестиційної привабливості</span>
+                                    <span class="badge @GetScoreBadgeClass(targetScore.TotalScore) fs-6">@targetScore.TotalScore / 100</span>
+                                </div>
+                                <div class="progress mb-2" style="height: 8px;">
+                                    <div class="progress-bar @GetScoreProgressClass(targetScore.TotalScore)" style="width: @targetScore.TotalScore%"></div>
+                                </div>
+                                <div class="d-flex flex-wrap gap-2 small">
+                                    <span class="badge bg-white text-dark border">База: +@targetScore.Breakdown.BaseScore</span>
+                                    <span class="badge @(targetScore.HasShelter ? "bg-success bg-opacity-10 text-success border border-success-subtle" : "bg-white text-muted border")">
+                                        Укриття: +@targetScore.Breakdown.ShelterBonus
+                                    </span>
+                                    <span class="badge @(targetScore.IsAccessible ? "bg-info bg-opacity-10 text-info border border-info-subtle" : "bg-white text-muted border")">
+                                        Безбар'єрність: +@targetScore.Breakdown.AccessibilityBonus
+                                    </span>
+                                    <span class="badge bg-white text-dark border">
+                                        Конкуренція: +@targetScore.Breakdown.CompetitionScore
+                                        @if (targetScore.NearestCompetitorMeters.HasValue)
+                                        {
+                                            <span> (@targetScore.NearestCompetitorMeters м)</span>
+                                        }
+                                    </span>
+                                    <span class="badge @(targetScore.Breakdown.IssueClusterPenalty > 0 ? "bg-danger bg-opacity-10 text-danger border border-danger-subtle" : "bg-white text-muted border")">
+                                        Кластери проблем (@targetScore.NearbyIssueClusters): -@targetScore.Breakdown.IssueClusterPenalty
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    }
 
                     @if (isSubmitted)
                     {
@@ -149,7 +183,7 @@
 
         @if (trackingResult != null)
         {
-            <div class="card border-0 shadow-sm border-start border-4 border-info">
+            <div class="card border-0 shadow-sm border-start border-4 border-info mb-4">
                 <div class="card-body p-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <h5 class="fw-bold mb-0">Заявка #@trackingResult.TrackingNumber</h5>
@@ -170,8 +204,94 @@
         }
         else if (!string.IsNullOrEmpty(trackingError))
         {
-            <div class="alert alert-danger shadow-sm text-center">@trackingError</div>
+            <div class="alert alert-danger shadow-sm text-center mb-4">@trackingError</div>
         }
+
+        <div class="card border-0 shadow-sm">
+            <div class="card-header bg-white d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 py-3">
+                <div>
+                    <h5 class="fw-bold mb-0"><i class="bi bi-award text-success me-1"></i> Рейтинг вільних комунальних площ</h5>
+                    <div class="small text-muted">Зважена оцінка (0-100): укриття, безбар'єрність, відстань до конкурентів та кластери проблем поруч.</div>
+                </div>
+                <div style="min-width: 240px;">
+                    <select class="form-select form-select-sm" @bind="sortMode">
+                        <option value="score">Спочатку найперспективніші</option>
+                        <option value="area_desc">За площею (більші)</option>
+                        <option value="address">За адресою (А-Я)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="card-body">
+                @if (isLoadingScores)
+                {
+                    <div class="text-center text-muted py-3">
+                        <span class="spinner-border spinner-border-sm text-success me-1"></span> Розрахунок інвестиційної привабливості...
+                    </div>
+                }
+                else if (!string.IsNullOrEmpty(scoresError))
+                {
+                    <div class="alert alert-danger small mb-0">@scoresError</div>
+                }
+                else if (!investmentScores.Any())
+                {
+                    <div class="text-center text-muted py-3">Вільних комунальних комерційних приміщень наразі немає.</div>
+                }
+                else
+                {
+                    <div class="row g-3">
+                        @foreach (var item in GetSortedScores())
+                        {
+                            <div class="col-12">
+                                <div class="border rounded p-3 bg-light">
+                                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-start gap-2 mb-2">
+                                        <div>
+                                            <h6 class="fw-bold mb-1">@item.Address</h6>
+                                            <div class="small text-muted">
+                                                Прим. №: @(string.IsNullOrEmpty(item.PremiseNumber) ? "Б/Н" : item.PremiseNumber)
+                                                @if (item.Area.HasValue)
+                                                {
+                                                    <span> · Площа: @item.Area кв.м.</span>
+                                                }
+                                            </div>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="badge @GetScoreBadgeClass(item.TotalScore) fs-6 px-3 py-2">@item.TotalScore / 100</span>
+                                            <button class="btn btn-sm btn-success" @onclick='() => NavManager.NavigateTo($"/investors?premiseId={item.PremiseId}")'>
+                                                Ініціювати аукціон
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div class="progress mb-2" style="height: 8px;">
+                                        <div class="progress-bar @GetScoreProgressClass(item.TotalScore)" style="width: @item.TotalScore%"></div>
+                                    </div>
+
+                                    <div class="d-flex flex-wrap gap-2 small">
+                                        <span class="badge bg-white text-dark border">База: +@item.Breakdown.BaseScore</span>
+                                        <span class="badge @(item.HasShelter ? "bg-success bg-opacity-10 text-success border border-success-subtle" : "bg-white text-muted border")">
+                                            Укриття: +@item.Breakdown.ShelterBonus
+                                        </span>
+                                        <span class="badge @(item.IsAccessible ? "bg-info bg-opacity-10 text-info border border-info-subtle" : "bg-white text-muted border")">
+                                            Безбар'єрність: +@item.Breakdown.AccessibilityBonus
+                                        </span>
+                                        <span class="badge bg-white text-dark border">
+                                            Конкуренція: +@item.Breakdown.CompetitionScore
+                                            @if (item.NearestCompetitorMeters.HasValue)
+                                            {
+                                                <span> (@item.NearestCompetitorMeters м)</span>
+                                            }
+                                        </span>
+                                        <span class="badge @(item.Breakdown.IssueClusterPenalty > 0 ? "bg-danger bg-opacity-10 text-danger border border-danger-subtle" : "bg-white text-muted border")">
+                                            Кластери поруч (@item.NearbyIssueClusters): -@item.Breakdown.IssueClusterPenalty
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
     }
 </div>
 
@@ -180,6 +300,7 @@
     public int? PremiseId { get; set; }
 
     private Premise? targetPremise;
+    private InvestmentScoreUi? targetScore;
     private TenderRequestModel requestModel = new();
     private bool isLoadingPremise = false;
     private bool isSubmitting = false;
@@ -192,8 +313,18 @@
     private string trackingError = "";
     private bool isChecking = false;
 
+    private List<InvestmentScoreUi> investmentScores = new();
+    private bool isLoadingScores = false;
+    private string scoresError = "";
+    private string sortMode = "score";
+
     protected override async Task OnParametersSetAsync()
     {
+        if (!investmentScores.Any() && !isLoadingScores)
+        {
+            await LoadInvestmentScores();
+        }
+
         if (PremiseId.HasValue)
         {
             isLoadingPremise = true;
@@ -203,12 +334,55 @@
                 if (targetPremise != null)
                 {
                     requestModel.PremiseId = targetPremise.Id;
+                    targetScore = investmentScores.FirstOrDefault(s => s.PremiseId == targetPremise.Id);
                 }
             }
             catch { targetPremise = null; }
             finally { isLoadingPremise = false; }
         }
+        else
+        {
+            targetScore = null;
+        }
     }
+
+    private async Task LoadInvestmentScores()
+    {
+        isLoadingScores = true;
+        scoresError = "";
+        try
+        {
+            var result = await Http.GetFromJsonAsync<List<InvestmentScoreUi>>("api/tenders/investment-scores?includeSynthetic=true");
+            investmentScores = result ?? new();
+        }
+        catch
+        {
+            scoresError = "Не вдалося завантажити рейтинг об'єктів.";
+        }
+        finally
+        {
+            isLoadingScores = false;
+        }
+    }
+
+    private IEnumerable<InvestmentScoreUi> GetSortedScores() => sortMode switch
+    {
+        "area_desc" => investmentScores.OrderByDescending(x => x.Area ?? 0).ThenByDescending(x => x.TotalScore),
+        "address" => investmentScores.OrderBy(x => x.Address),
+        _ => investmentScores.OrderByDescending(x => x.TotalScore)
+    };
+
+    private static string GetScoreBadgeClass(double score) => score >= 75
+        ? "bg-success"
+        : score >= 50
+            ? "bg-primary"
+            : "bg-warning text-dark";
+
+    private static string GetScoreProgressClass(double score) => score >= 75
+        ? "bg-success"
+        : score >= 50
+            ? "bg-primary"
+            : "bg-warning";
 
     private async Task SubmitRequest()
     {
@@ -251,4 +425,28 @@
     }
 
     private async Task HandleTrackingEnter(KeyboardEventArgs e) { if (e.Key == "Enter") await CheckStatus(); }
+
+    private class InvestmentScoreUi
+    {
+        public int PremiseId { get; set; }
+        public int BuildingId { get; set; }
+        public string Address { get; set; } = string.Empty;
+        public string PremiseNumber { get; set; } = string.Empty;
+        public double? Area { get; set; }
+        public double TotalScore { get; set; }
+        public bool HasShelter { get; set; }
+        public bool IsAccessible { get; set; }
+        public double? NearestCompetitorMeters { get; set; }
+        public int NearbyIssueClusters { get; set; }
+        public InvestmentScoreBreakdownUi Breakdown { get; set; } = new();
+    }
+
+    private class InvestmentScoreBreakdownUi
+    {
+        public double BaseScore { get; set; }
+        public double ShelterBonus { get; set; }
+        public double AccessibilityBonus { get; set; }
+        public double CompetitionScore { get; set; }
+        public double IssueClusterPenalty { get; set; }
+    }
 }
