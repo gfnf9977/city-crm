@@ -71,6 +71,14 @@
                 <button class="btn @(activeFilter == "free_communal" ? "btn-success" : "btn-outline-success")" @onclick="@(() => ApplyFilter("free_communal"))">Вільна комуналка</button>
                 <button class="btn @(activeFilter == "commerce" ? "btn-primary" : "btn-outline-primary")" @onclick="@(() => ApplyFilter("commerce"))">Комерційні площі</button>
                 <button class="btn @(activeFilter == "problems" ? "btn-danger" : "btn-outline-danger")" @onclick="@(() => ApplyFilter("problems"))">Зруйновані / Аварійні</button>
+                <button class="btn @(isMuralsMode ? "text-white" : "btn-outline-secondary")" 
+                        style="@(isMuralsMode ? "background-color: #6f42c1; border-color: #6f42c1;" : "color: #6f42c1; border-color: #6f42c1;")" 
+                        @onclick="ToggleMuralsMode">
+                    <i class="bi bi-palette"></i> @(isMuralsMode ? "Сховати мурали" : "Мурали")
+                </button>
+                <button class="btn text-white" style="background-color: #6f42c1;" @onclick="ToggleMuralPickingMode">
+                    <i class="bi bi-plus-lg"></i> @(isPickingMuralLocation ? "Скасувати" : "Мурал")
+                </button>
             </div>
         }
         else if (!isInvestorMode)
@@ -114,7 +122,7 @@
     </div>
 </div>
 
-@if (isMuralsMode)
+@if (isMuralsMode && !isAdmin)
 {
     <div class="alert alert-light border shadow-sm mb-3 d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3" style="border-left: 5px solid #6f42c1 !important;">
         <div class="flex-grow-1">
@@ -155,6 +163,13 @@
                                 <option value="@m.Id">🎨 Мурал: @m.Title</option>
                             }
                         </select>
+                    </div>
+
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" role="switch" id="roundTripSwitch" @bind="isRoundTrip" />
+                        <label class="form-check-label fw-semibold small" for="roundTripSwitch">
+                            🔄 Повернутися в точку старту (кільцевий маршрут)
+                        </label>
                     </div>
 
                     <div class="mb-3">
@@ -204,6 +219,13 @@
     </div>
 }
 
+@if (isPickingMuralLocation)
+{
+    <div class="alert alert-info shadow fw-bold text-center mb-3" style="background-color: #f3e8ff; border-color: #6f42c1; color: #6f42c1;">
+        <i class="bi bi-palette-fill"></i> Клікніть на карті місце, де розташований мурал.
+    </div>
+}
+
 @if (isLoading)
 {
     <div class="alert alert-info">Завантаження даних просторової бази...</div>
@@ -217,6 +239,53 @@
     Lng="targetIssueLng" 
     OnClosed="CloseIssueModal" 
     OnIssueSubmitted="HandleIssueSubmitted" />
+
+@if (showAddMuralModal)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background: rgba(0,0,0,0.5); z-index: 1050;">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header text-white" style="background-color: #6f42c1;">
+                    <h5 class="modal-title fw-bold">@(isEditingMural ? "Редагувати мурал" : "Новий мурал")</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => showAddMuralModal = false"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Назва *</label>
+                        <input class="form-control" @bind="newMural.Title" />
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Адреса</label>
+                        <input class="form-control" @bind="newMural.Address" />
+                    </div>
+                    <div class="row mb-2">
+                        <div class="col">
+                            <label class="form-label small fw-bold">Автор</label>
+                            <input class="form-control" @bind="newMural.Artist" />
+                        </div>
+                        <div class="col">
+                            <label class="form-label small fw-bold">Соцмережа автора (URL)</label>
+                            <input class="form-control" @bind="newMural.AuthorSocialUrl" placeholder="https://instagram.com/..." />
+                        </div>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">URL фото *</label>
+                        <input class="form-control" @bind="newMural.PhotoUrl" placeholder="https://i.ibb.co/..." />
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Опис</label>
+                        <textarea class="form-control" rows="2" @bind="newMural.Description"></textarea>
+                    </div>
+                    <div class="small text-muted">Координати: @newMural.Lat.ToString("F5"), @newMural.Lng.ToString("F5")</div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button class="btn btn-light border" @onclick="() => showAddMuralModal = false">Скасувати</button>
+                    <button class="btn text-white fw-bold" style="background-color: #6f42c1;" @onclick="SaveNewMural" disabled="@string.IsNullOrWhiteSpace(newMural.Title)">Зберегти</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
 
 @code {
     [SupplyParameterFromQuery(Name = "report")]
@@ -257,7 +326,13 @@
 
     private bool isRouteModalOpen = false;
     private string routeStartOption = "geolocation"; 
+    private bool isRoundTrip = false;
     private HashSet<int> selectedForRoute = new();
+
+    private bool isPickingMuralLocation = false;
+    private bool showAddMuralModal = false;
+    private bool isEditingMural = false;
+    private MuralModel newMural = new();
 
     protected override void OnInitialized()
     {
@@ -338,9 +413,28 @@
         }
     }
 
+    private async Task ToggleMuralPickingMode()
+    {
+        isPickingMuralLocation = !isPickingMuralLocation;
+        if (isPickingMuralLocation)
+            await JSRuntime.InvokeVoidAsync("leafletMap.enableIssuePicker");
+        else
+            await JSRuntime.InvokeVoidAsync("leafletMap.disableIssuePicker");
+    }
+
     [JSInvokable]
     public void OnMapClicked(double lat, double lng)
     {
+        if (isPickingMuralLocation)
+        {
+            isPickingMuralLocation = false;
+            isEditingMural = false;
+            newMural = new MuralModel { Lat = lat, Lng = lng, Status = "Гарний стан" };
+            showAddMuralModal = true;
+            StateHasChanged();
+            return;
+        }
+
         isPickingIssueLocation = false;
         targetIssueLat = lat;
         targetIssueLng = lng;
@@ -576,11 +670,14 @@
                 await JSRuntime.InvokeVoidAsync("leafletMap.loadIssues", new List<CityIssueModel>());
             }
 
-            var storedVisited = await LocalStorage.GetItemAsync<List<int>>("visited_murals");
-            if (storedVisited != null) visitedMuralIds = storedVisited;
+            if (!isAdmin)
+            {
+                var storedVisited = await LocalStorage.GetItemAsync<List<int>>("visited_murals");
+                if (storedVisited != null) visitedMuralIds = storedVisited;
+            }
 
             muralsList = await Http.GetFromJsonAsync<List<MuralModel>>("api/murals") ?? new();
-            await JSRuntime.InvokeVoidAsync("leafletMap.loadMurals", muralsList, visitedMuralIds);
+            await JSRuntime.InvokeVoidAsync("leafletMap.loadMurals", muralsList, visitedMuralIds, isAdmin);
         }
         else
         {
@@ -598,8 +695,72 @@
 
         await LocalStorage.SetItemAsync("visited_murals", visitedMuralIds);
         StateHasChanged();
-        
-        await JSRuntime.InvokeVoidAsync("leafletMap.loadMurals", muralsList, visitedMuralIds);
+
+        await JSRuntime.InvokeVoidAsync("leafletMap.loadMurals", muralsList, visitedMuralIds, isAdmin);
+    }
+
+    [JSInvokable]
+    public void OpenEditMuralModal(int id)
+    {
+        var existing = muralsList.FirstOrDefault(m => m.Id == id);
+        if (existing == null) return;
+
+        isEditingMural = true;
+        newMural = new MuralModel
+        {
+            Id = existing.Id,
+            Title = existing.Title,
+            Artist = existing.Artist,
+            AuthorSocialUrl = existing.AuthorSocialUrl,
+            Description = existing.Description,
+            PhotoUrl = existing.PhotoUrl,
+            Address = existing.Address,
+            Lat = existing.Lat,
+            Lng = existing.Lng,
+            Status = existing.Status
+        };
+        showAddMuralModal = true;
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public async Task DeleteMuralById(int id)
+    {
+        var confirmed = await JSRuntime.InvokeAsync<bool>("confirm", "Видалити цей мурал?");
+        if (!confirmed) return;
+
+        var response = await Http.DeleteAsync($"api/murals/{id}");
+        if (response.IsSuccessStatusCode)
+        {
+            muralsList.RemoveAll(m => m.Id == id);
+            await JSRuntime.InvokeVoidAsync("leafletMap.loadMurals", muralsList, visitedMuralIds, isAdmin);
+            StateHasChanged();
+        }
+    }
+
+    private async Task SaveNewMural()
+    {
+        HttpResponseMessage response;
+        if (isEditingMural)
+        {
+            response = await Http.PutAsJsonAsync($"api/murals/{newMural.Id}", newMural);
+        }
+        else
+        {
+            response = await Http.PostAsJsonAsync("api/murals", newMural);
+        }
+
+        if (response.IsSuccessStatusCode)
+        {
+            showAddMuralModal = false;
+            isEditingMural = false;
+            if (isMuralsMode)
+            {
+                muralsList = await Http.GetFromJsonAsync<List<MuralModel>>("api/murals") ?? new();
+                await JSRuntime.InvokeVoidAsync("leafletMap.loadMurals", muralsList, visitedMuralIds, isAdmin);
+            }
+            StateHasChanged();
+        }
     }
 
     private void OpenRouteModal()
@@ -672,7 +833,7 @@
             var route = await response.Content.ReadFromJsonAsync<List<MuralModel>>();
             if (route != null)
             {
-                await JSRuntime.InvokeVoidAsync("leafletMap.drawMuralRoute", startLat, startLng, route);
+                await JSRuntime.InvokeVoidAsync("leafletMap.drawMuralRoute", startLat, startLng, route, isRoundTrip);
             }
         }
         

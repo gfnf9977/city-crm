@@ -4,6 +4,18 @@ window.toggleMuralVisited = (id) => {
     }
 };
 
+window.editMural = (id) => {
+    if (window.leafletMap && window.leafletMap.dotNetRef) {
+        window.leafletMap.dotNetRef.invokeMethodAsync('OpenEditMuralModal', id);
+    }
+};
+
+window.deleteMural = (id) => {
+    if (window.leafletMap && window.leafletMap.dotNetRef) {
+        window.leafletMap.dotNetRef.invokeMethodAsync('DeleteMuralById', id);
+    }
+};
+
 window.leafletMap = {
     mapInstance: null,
     buildingsCluster: null,
@@ -470,7 +482,7 @@ window.leafletMap = {
         });
     },
 
-    loadMurals: function (murals, visitedIds) {
+    loadMurals: function (murals, visitedIds, isAdmin = false) {
         if (!this.mapInstance) return;
         if (this.muralsLayer) { this.muralsLayer.clearLayers(); }
         else { this.muralsLayer = L.layerGroup().addTo(this.mapInstance); }
@@ -479,8 +491,8 @@ window.leafletMap = {
 
         murals.forEach(m => {
             let isVisited = visitedIds.includes(m.id);
-            let color = isVisited ? "#28a745" : "#6f42c1";
-            let emoji = isVisited ? "✅" : "🎨";
+            let color = isAdmin ? "#6f42c1" : (isVisited ? "#28a745" : "#6f42c1");
+            let emoji = isAdmin ? "🎨" : (isVisited ? "✅" : "🎨");
 
             let icon = L.divIcon({
                 className: 'mural-icon',
@@ -488,9 +500,21 @@ window.leafletMap = {
                 iconSize: [32, 32], iconAnchor: [16, 16], popupAnchor: [0, -16]
             });
 
-            let btnHtml = isVisited
-                ? `<button class="btn btn-sm btn-success w-100 mt-2 fw-bold" onclick="window.toggleMuralVisited(${m.id})"><i class="bi bi-check-all"></i> Відвідано (скасувати)</button>`
-                : `<button class="btn btn-sm text-white w-100 mt-2 fw-bold" style="background-color: #6f42c1;" onclick="window.toggleMuralVisited(${m.id})"><i class="bi bi-geo-alt-fill"></i> Я тут був!</button>`;
+            let artistName = m.artist || 'Невідомо';
+            let artistHtml = m.authorSocialUrl
+                ? `<a href="${m.authorSocialUrl}" target="_blank" class="text-decoration-none fw-semibold" style="color: #6f42c1;" title="Відкрити профіль автора">
+                       <i class="bi bi-brush"></i> ${artistName} <i class="bi bi-box-arrow-up-right" style="font-size: 0.7rem;"></i>
+                   </a>`
+                : `<i class="bi bi-brush"></i> ${artistName}`;
+
+            let actionHtml = isAdmin
+                ? `<div class="d-flex gap-1 mt-2">
+                       <button class="btn btn-sm btn-outline-primary flex-grow-1" onclick="window.editMural(${m.id})"><i class="bi bi-pencil"></i> Редагувати</button>
+                       <button class="btn btn-sm btn-outline-danger" onclick="window.deleteMural(${m.id})"><i class="bi bi-trash"></i></button>
+                   </div>`
+                : (isVisited
+                    ? `<button class="btn btn-sm btn-success w-100 mt-2 fw-bold" onclick="window.toggleMuralVisited(${m.id})"><i class="bi bi-check-all"></i> Відвідано (скасувати)</button>`
+                    : `<button class="btn btn-sm text-white w-100 mt-2 fw-bold" style="background-color: #6f42c1;" onclick="window.toggleMuralVisited(${m.id})"><i class="bi bi-geo-alt-fill"></i> Я тут був!</button>`);
 
             let popupContent = `
                 <div style="width: 220px;">
@@ -502,9 +526,9 @@ window.leafletMap = {
                     </a>
                     <h6 class="fw-bold mb-1" style="color: ${color};">${m.title}</h6>
                     <div class="text-muted small mb-1"><i class="bi bi-geo-alt-fill text-danger"></i> ${m.address}</div>
-                    <div class="text-muted small mb-1"><i class="bi bi-brush"></i> ${m.artist || 'Невідомо'}</div>
+                    <div class="text-muted small mb-1">${artistHtml}</div>
                     <div class="small fst-italic mb-2" style="line-height: 1.2;">${m.description}</div>
-                    ${btnHtml}
+                    ${actionHtml}
                 </div>
             `;
 
@@ -543,7 +567,7 @@ window.leafletMap = {
         });
     },
 
-    drawMuralRoute: function (startLat, startLng, routeMurals) {
+    drawMuralRoute: function (startLat, startLng, routeMurals, isRoundTrip = false) {
         if (this.routingControl) {
             this.mapInstance.removeControl(this.routingControl);
             this.routingControl = null;
@@ -552,7 +576,7 @@ window.leafletMap = {
             this.mapInstance.removeLayer(this.routeLayer);
             this.routeLayer = null;
         }
-        
+
         this.routeLayer = L.featureGroup().addTo(this.mapInstance);
 
         let startIcon = L.divIcon({
@@ -562,14 +586,22 @@ window.leafletMap = {
             iconAnchor: [18, 18],
             popupAnchor: [0, -18]
         });
-        L.marker([startLat, startLng], { icon: startIcon })
-         .bindPopup("<div class='fw-bold text-center mb-0'>📍 Точка старту</div>")
-         .addTo(this.routeLayer);
+        let startPopup = isRoundTrip
+            ? "<div class='fw-bold text-center mb-0'>📍 Точка старту / фінішу</div>"
+            : "<div class='fw-bold text-center mb-0'>📍 Точка старту</div>";
 
-        let waypoints = [ L.latLng(startLat, startLng) ];
+        L.marker([startLat, startLng], { icon: startIcon })
+            .bindPopup(startPopup)
+            .addTo(this.routeLayer);
+
+        let waypoints = [L.latLng(startLat, startLng)];
         routeMurals.forEach(m => {
             waypoints.push(L.latLng(m.lat, m.lng));
         });
+
+        if (isRoundTrip && routeMurals.length > 0) {
+            waypoints.push(L.latLng(startLat, startLng));
+        }
 
         this.routingControl = L.Routing.control({
             waypoints: waypoints,
@@ -580,16 +612,16 @@ window.leafletMap = {
             lineOptions: {
                 styles: [{ color: '#6f42c1', opacity: 0.8, weight: 6 }]
             },
-            createMarker: function(i, waypoint, n) {
-                if (i === 0) return null; 
-                
+            createMarker: function (i, waypoint, n) {
+                if (i === 0 || (isRoundTrip && i === n - 1)) return null;
+
                 let numberIcon = L.divIcon({
                     className: 'route-number-marker',
                     html: `<div style="background-color: #ffc107; color: #000; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: bold; border: 2px solid white; box-shadow: 0 1px 4px rgba(0,0,0,0.5); font-size: 14px; z-index: 1000;">${i}</div>`,
                     iconSize: [24, 24],
                     iconAnchor: [12, 12]
                 });
-                
+
                 return L.marker(waypoint.latLng, { icon: numberIcon, interactive: false });
             },
             show: false,

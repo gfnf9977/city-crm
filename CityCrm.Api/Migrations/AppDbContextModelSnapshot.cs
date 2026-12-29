@@ -18,7 +18,7 @@ namespace CityCrm.Api.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.19")
+                .HasAnnotation("ProductVersion", "9.0.23")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "postgis");
@@ -215,6 +215,9 @@ namespace CityCrm.Api.Migrations
                         .HasColumnType("text");
 
                     b.Property<string>("Artist")
+                        .HasColumnType("text");
+
+                    b.Property<string>("AuthorSocialUrl")
                         .HasColumnType("text");
 
                     b.Property<DateTime>("CreatedAt")
