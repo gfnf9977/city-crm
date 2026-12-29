@@ -17,6 +17,8 @@ namespace CityCrm.Api.Data
         public DbSet<Mural> Murals => Set<Mural>();
         public DbSet<Petition> Petitions => Set<Petition>();
         public DbSet<PetitionVote> PetitionVotes => Set<PetitionVote>();
+        public DbSet<IssueCluster> IssueClusters => Set<IssueCluster>();
+        public DbSet<IssueClusterMember> IssueClusterMembers => Set<IssueClusterMember>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -29,6 +31,12 @@ namespace CityCrm.Api.Data
                 .HasForeignKey(p => p.BuildingId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            modelBuilder.Entity<CityIssue>(entity =>
+            {
+                entity.HasIndex(i => i.IsSynthetic);
+                entity.Property(i => i.EmbeddingJson).HasColumnType("jsonb");
+            });
+
             modelBuilder.Entity<Petition>(entity =>
             {
                 entity.HasIndex(p => p.TrackingNumber).IsUnique();
@@ -38,6 +46,9 @@ namespace CityCrm.Api.Data
 
                 entity.Property(p => p.Location)
                     .HasColumnType("geometry (point, 4326)");
+
+                entity.Property(p => p.EmbeddingJson)
+                    .HasColumnType("jsonb");
 
                 entity.HasOne(p => p.Building)
                     .WithMany()
@@ -52,6 +63,36 @@ namespace CityCrm.Api.Data
                 entity.HasOne(v => v.Petition)
                     .WithMany(p => p.Votes)
                     .HasForeignKey(v => v.PetitionId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<IssueCluster>(entity =>
+            {
+                entity.HasIndex(c => c.ClusterType);
+                entity.HasIndex(c => c.PriorityScore);
+                entity.HasIndex(c => c.IsSyntheticRun);
+                entity.HasIndex(c => c.Centroid).HasMethod("gist");
+
+                entity.Property(c => c.Centroid)
+                    .HasColumnType("geometry (point, 4326)");
+
+                entity.Property(c => c.PriorityBreakdownJson)
+                    .HasColumnType("jsonb");
+
+                entity.HasOne(c => c.LinkedBuilding)
+                    .WithMany()
+                    .HasForeignKey(c => c.LinkedBuildingId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<IssueClusterMember>(entity =>
+            {
+                entity.HasIndex(m => new { m.ClusterId, m.EntityType, m.EntityId }).IsUnique();
+                entity.HasIndex(m => new { m.EntityType, m.EntityId });
+
+                entity.HasOne(m => m.Cluster)
+                    .WithMany(c => c.Members)
+                    .HasForeignKey(m => m.ClusterId)
                     .OnDelete(DeleteBehavior.Cascade);
             });
         }

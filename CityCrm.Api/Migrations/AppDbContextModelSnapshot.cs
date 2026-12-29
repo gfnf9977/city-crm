@@ -174,6 +174,12 @@ namespace CityCrm.Api.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("EmbeddingJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<bool>("IsSynthetic")
+                        .HasColumnType("boolean");
+
                     b.Property<double>("Lat")
                         .HasColumnType("double precision");
 
@@ -199,7 +205,108 @@ namespace CityCrm.Api.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("IsSynthetic");
+
                     b.ToTable("CityIssues");
+                });
+
+            modelBuilder.Entity("CityCrm.Api.Entities.IssueCluster", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AutoTitle")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)");
+
+                    b.Property<Point>("Centroid")
+                        .HasColumnType("geometry (point, 4326)");
+
+                    b.Property<string>("ClusterType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("IncidentsCount")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("IsSyntheticRun")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("LinkedBuildingId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PetitionsCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("PriorityBreakdownJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<double>("PriorityScore")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Summary")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<int>("TotalVotes")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Centroid");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Centroid"), "gist");
+
+                    b.HasIndex("ClusterType");
+
+                    b.HasIndex("IsSyntheticRun");
+
+                    b.HasIndex("LinkedBuildingId");
+
+                    b.HasIndex("PriorityScore");
+
+                    b.ToTable("IssueClusters");
+                });
+
+            modelBuilder.Entity("CityCrm.Api.Entities.IssueClusterMember", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ClusterId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("EntityId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<double>("SimilarityScore")
+                        .HasColumnType("double precision");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EntityType", "EntityId");
+
+                    b.HasIndex("ClusterId", "EntityType", "EntityId")
+                        .IsUnique();
+
+                    b.ToTable("IssueClusterMembers");
                 });
 
             modelBuilder.Entity("CityCrm.Api.Entities.Mural", b =>
@@ -283,6 +390,9 @@ namespace CityCrm.Api.Migrations
                         .IsRequired()
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("EmbeddingJson")
+                        .HasColumnType("jsonb");
 
                     b.Property<bool>("IsSynthetic")
                         .HasColumnType("boolean");
@@ -571,6 +681,27 @@ namespace CityCrm.Api.Migrations
                     b.Navigation("Street");
                 });
 
+            modelBuilder.Entity("CityCrm.Api.Entities.IssueCluster", b =>
+                {
+                    b.HasOne("CityCrm.Api.Entities.Building", "LinkedBuilding")
+                        .WithMany()
+                        .HasForeignKey("LinkedBuildingId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("LinkedBuilding");
+                });
+
+            modelBuilder.Entity("CityCrm.Api.Entities.IssueClusterMember", b =>
+                {
+                    b.HasOne("CityCrm.Api.Entities.IssueCluster", "Cluster")
+                        .WithMany("Members")
+                        .HasForeignKey("ClusterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Cluster");
+                });
+
             modelBuilder.Entity("CityCrm.Api.Entities.Petition", b =>
                 {
                     b.HasOne("CityCrm.Api.Entities.Building", "Building")
@@ -617,6 +748,11 @@ namespace CityCrm.Api.Migrations
             modelBuilder.Entity("CityCrm.Api.Entities.Building", b =>
                 {
                     b.Navigation("Premises");
+                });
+
+            modelBuilder.Entity("CityCrm.Api.Entities.IssueCluster", b =>
+                {
+                    b.Navigation("Members");
                 });
 
             modelBuilder.Entity("CityCrm.Api.Entities.Petition", b =>

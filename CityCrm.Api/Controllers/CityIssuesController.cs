@@ -57,9 +57,14 @@ namespace CityCrm.Api.Controllers
         }
 
         [HttpGet("map")]
-        public async Task<ActionResult> GetIssuesForMap([FromQuery] string? bbox)
+        public async Task<ActionResult> GetIssuesForMap(
+            [FromQuery] string? bbox,
+            [FromQuery] bool includeSynthetic = false)
         {
             var query = _context.CityIssues.Where(i => i.Status != "Rejected").AsQueryable();
+
+            if (!includeSynthetic)
+                query = query.Where(i => !i.IsSynthetic);
 
             if (!string.IsNullOrWhiteSpace(bbox))
             {
@@ -76,7 +81,7 @@ namespace CityCrm.Api.Controllers
 
             var issues = await query
                 .Select(i => new {
-                    i.Id, i.Lat, i.Lng, i.Category, i.Status, i.Description, i.CreatedAt
+                    i.Id, i.Lat, i.Lng, i.Category, i.Status, i.Description, i.CreatedAt, i.IsSynthetic
                 })
                 .ToListAsync();
 
@@ -85,9 +90,14 @@ namespace CityCrm.Api.Controllers
 
         [Authorize(Roles = "GrandAdmin, Admin")]
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<CityIssue>>> GetAllIssues()
+        public async Task<ActionResult<IEnumerable<CityIssue>>> GetAllIssues([FromQuery] bool includeSynthetic = true)
         {
-            return await _context.CityIssues
+            var query = _context.CityIssues.AsQueryable();
+
+            if (!includeSynthetic)
+                query = query.Where(i => !i.IsSynthetic);
+
+            return await query
                 .OrderByDescending(i => i.CreatedAt)
                 .ToListAsync();
         }

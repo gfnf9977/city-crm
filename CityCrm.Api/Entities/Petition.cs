@@ -47,6 +47,9 @@ namespace CityCrm.Api.Entities
         [MaxLength(64)]
         public string? AuthorHash { get; set; }
 
+        [JsonIgnore]
+        public string? EmbeddingJson { get; set; }
+        
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public DateTime? ReviewedAt { get; set; }
 
