@@ -187,7 +187,7 @@
                 <div class="card-body p-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
                         <h5 class="fw-bold mb-0">Заявка #@trackingResult.TrackingNumber</h5>
-                        <span class="badge bg-primary fs-6">Статус: @trackingResult.Status</span>
+                        <span class="badge @GetStatusBadgeClass(trackingResult.Status) fs-6">Статус: @GetStatusLabel(trackingResult.Status)</span>
                     </div>
                     <div class="mb-2"><strong>Об'єкт:</strong> @trackingResult.Premise?.Building?.FullAddress, прим. @trackingResult.Premise?.PremiseNumber</div>
                     <div class="mb-3"><strong>Заявник:</strong> @trackingResult.ApplicantName</div>
@@ -383,6 +383,26 @@
         : score >= 50
             ? "bg-primary"
             : "bg-warning";
+
+    private static string GetStatusLabel(string? status) => status switch
+    {
+        "New" => "Нова заявка",
+        "InReview" => "На розгляді",
+        "Approved" => "Схвалено (Виставлено на аукціон)",
+        "Rejected" => "Відхилено",
+        "Completed" => "Завершено",
+        _ => string.IsNullOrWhiteSpace(status) ? "Невідомо" : status
+    };
+
+    private static string GetStatusBadgeClass(string? status) => status switch
+    {
+        "New" => "bg-primary",
+        "InReview" => "bg-warning text-dark",
+        "Approved" => "bg-success",
+        "Rejected" => "bg-danger",
+        "Completed" => "bg-secondary",
+        _ => "bg-secondary"
+    };
 
     private async Task SubmitRequest()
     {
