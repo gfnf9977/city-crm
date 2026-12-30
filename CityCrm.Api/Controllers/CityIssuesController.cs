@@ -11,10 +11,12 @@ namespace CityCrm.Api.Controllers
     public class CityIssuesController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly IConfiguration _configuration;
 
-        public CityIssuesController(AppDbContext context)
+        public CityIssuesController(AppDbContext context, IConfiguration configuration)
         {
             _context = context;
+            _configuration = configuration;
         }
 
         [HttpPost]
@@ -30,6 +32,55 @@ namespace CityCrm.Api.Controllers
             await _context.SaveChangesAsync();
 
             return Ok(new { id = issue.Id, trackingNumber = issue.TrackingNumber });
+        }
+
+        [HttpPost("upload-photo")]
+        public async Task<IActionResult> UploadPhoto(IFormFile file, CancellationToken cancellationToken)
+        {
+            if (file == null || file.Length == 0)
+            {
+                return BadRequest(new { message = "Файл не передано." });
+            }
+
+            if (file.Length > 10 * 1024 * 1024)
+            {
+                return BadRequest(new { message = "Максимальний розмір файлу - 10 МБ." });
+            }
+
+            var apiKey = _configuration["ImgBB:ApiKey"];
+            if (string.IsNullOrWhiteSpace(apiKey) || apiKey == "Set_In_User_Secrets")
+            {
+                return StatusCode(500, new { message = "Не налаштовано ImgBB:ApiKey." });
+            }
+
+            using var memoryStream = new MemoryStream();
+            await file.CopyToAsync(memoryStream, cancellationToken);
+            var base64String = Convert.ToBase64String(memoryStream.ToArray());
+
+            using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                { "image", base64String }
+            });
+
+            using var externalClient = new HttpClient();
+            var response = await externalClient.PostAsync($"https://api.imgbb.com/1/upload?key={apiKey}", content, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                return StatusCode((int)response.StatusCode, new { message = "Помилка сервера зображень." });
+            }
+
+            var json = await response.Content.ReadAsStringAsync(cancellationToken);
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            if (root.TryGetProperty("success", out var successProp) && successProp.GetBoolean() &&
+                root.TryGetProperty("data", out var dataProp) &&
+                dataProp.TryGetProperty("url", out var urlProp))
+            {
+                return Ok(new { url = urlProp.GetString() });
+            }
+
+            return StatusCode(500, new { message = "Не вдалося отримати посилання від ImgBB." });
         }
 
         [HttpGet("tracking/{trackingNumber}")]
