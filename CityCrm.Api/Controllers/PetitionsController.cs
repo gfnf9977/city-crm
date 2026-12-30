@@ -28,16 +28,19 @@ namespace CityCrm.Api.Controllers
         private readonly AppDbContext _context;
         private readonly IIdentityVerifier _identityVerifier;
         private readonly IConfiguration _configuration;
+        private readonly AuditLogService _audit;
         private readonly GeometryFactory _geometryFactory;
 
         public PetitionsController(
             AppDbContext context,
             IIdentityVerifier identityVerifier,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            AuditLogService audit)
         {
             _context = context;
             _identityVerifier = identityVerifier;
             _configuration = configuration;
+            _audit = audit;
             _geometryFactory = NtsGeometryServices.Instance.CreateGeometryFactory(srid: 4326);
         }
 
@@ -413,6 +416,8 @@ namespace CityCrm.Api.Controllers
                 return NotFound(new { message = "Петицію не знайдено." });
             }
 
+            var oldState = new { petition.Status, petition.ModerationComment };
+
             var wasPending = petition.Status == "Pending";
             var now = DateTime.UtcNow;
 
@@ -427,6 +432,14 @@ namespace CityCrm.Api.Controllers
             petition.ReviewedAt = now;
 
             await _context.SaveChangesAsync(cancellationToken);
+
+            await _audit.LogAsync(
+                User,
+                "Petition",
+                id,
+                "StatusChange",
+                oldState,
+                new { petition.Status, petition.ModerationComment });
 
             return Ok(MapToDto(petition, now));
         }

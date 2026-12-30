@@ -1,5 +1,6 @@
 using CityCrm.Api.Data;
 using CityCrm.Api.Entities;
+using CityCrm.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,10 +12,12 @@ namespace CityCrm.Api.Controllers
     public class BusinessRequestsController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly AuditLogService _audit;
 
-        public BusinessRequestsController(AppDbContext context)
+        public BusinessRequestsController(AppDbContext context, AuditLogService audit)
         {
             _context = context;
+            _audit = audit;
         }
 
         [HttpPost]
@@ -102,8 +105,18 @@ namespace CityCrm.Api.Controllers
             var request = await _context.BusinessRequests.FindAsync(id);
             if (request == null) return NotFound();
 
+            var oldStatus = request.Status;
             request.Status = "Rejected";
             await _context.SaveChangesAsync();
+
+            await _audit.LogAsync(
+                User,
+                "BusinessRequest",
+                id,
+                "Reject",
+                new { Status = oldStatus },
+                new { Status = "Rejected" });
+
             return NoContent();
         }
 
@@ -114,8 +127,17 @@ namespace CityCrm.Api.Controllers
             var req = await _context.BusinessRequests.FindAsync(id);
             if (req == null) return NotFound();
 
+            var oldStatus = req.Status;
             req.Status = "Approved";
             await _context.SaveChangesAsync();
+
+            await _audit.LogAsync(
+                User,
+                "BusinessRequest",
+                id,
+                "Approve",
+                new { Status = oldStatus },
+                new { Status = "Approved" });
 
             return NoContent();
         }

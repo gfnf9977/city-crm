@@ -1,5 +1,6 @@
 using CityCrm.Api.Data;
 using CityCrm.Api.Entities;
+using CityCrm.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,10 +12,12 @@ namespace CityCrm.Api.Controllers
     public class TendersController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly AuditLogService _audit;
 
-        public TendersController(AppDbContext context)
+        public TendersController(AppDbContext context, AuditLogService audit)
         {
             _context = context;
+            _audit = audit;
         }
 
         [HttpPost]
@@ -129,6 +132,8 @@ namespace CityCrm.Api.Controllers
                 
             if (req == null) return NotFound();
 
+            var oldState = new { req.Status, req.AdminResponse, ProzorroLink = req.Premise?.ProzorroLink };
+
             req.Status = dto.Status;
             req.AdminResponse = dto.AdminResponse;
 
@@ -145,6 +150,15 @@ namespace CityCrm.Api.Controllers
             }
 
             await _context.SaveChangesAsync();
+
+            await _audit.LogAsync(
+                User,
+                "TenderRequest",
+                id,
+                "StatusChange",
+                oldState,
+                new { req.Status, req.AdminResponse, ProzorroLink = req.Premise?.ProzorroLink });
+
             return NoContent();
         }
 

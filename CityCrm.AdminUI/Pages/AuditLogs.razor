@@ -1,0 +1,318 @@
+@page "/audit-logs"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize(Roles = "GrandAdmin")]
+@using System.Text.Json
+@inject HttpClient Http
+
+<PageTitle>Журнал аудиту</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <h1 class="mb-0"><i class="bi bi-journal-check text-primary"></i> Журнал аудиту</h1>
+    <button class="btn btn-outline-secondary" @onclick="LoadLogs"><i class="bi bi-arrow-clockwise"></i> Оновити</button>
+</div>
+
+<div class="card shadow-sm mb-3">
+    <div class="card-body">
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small fw-bold">Тип сутності</label>
+                <select class="form-select form-select-sm" @bind="entityType">
+                    <option value="">Усі</option>
+                    <option value="Building">Будівлі</option>
+                    <option value="Premise">Приміщення</option>
+                    <option value="TenderRequest">Тендери</option>
+                    <option value="BusinessRequest">Бізнес-заявки</option>
+                    <option value="Petition">Петиції</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold">З дати</label>
+                <input type="date" class="form-control form-control-sm" @bind="fromDate" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small fw-bold">По дату</label>
+                <input type="date" class="form-control form-control-sm" @bind="toDate" />
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary btn-sm w-100" @onclick="LoadLogs">Фільтрувати</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <div class="alert alert-info">Завантаження журналу...</div>
+}
+else if (!string.IsNullOrEmpty(error))
+{
+    <div class="alert alert-danger">@error</div>
+}
+else
+{
+    <div class="table-responsive bg-white rounded shadow-sm border">
+        <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-dark">
+                <tr>
+                    <th>Дата</th>
+                    <th>Користувач</th>
+                    <th>Об'єкт</th>
+                    <th>Дія</th>
+                    <th>Що змінилося</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var log in logs)
+                {
+                    var allFields = GetAllFields(log.OldValueJson, log.NewValueJson);
+                    var changes = allFields.Where(f => f.IsChanged).ToList();
+                    var isExpanded = expandedIds.Contains(log.Id);
+                    var targetUrl = GetEntityUrl(log.EntityType, log.EntityId);
+
+                    <tr>
+                        <td class="text-nowrap">@log.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+                        <td><span class="badge bg-secondary">@log.Username</span></td>
+                        <td>
+                            @if (!string.IsNullOrEmpty(targetUrl))
+                            {
+                                <a href="@targetUrl" class="text-decoration-none fw-bold">
+                                    @GetEntityLabel(log.EntityType) #@log.EntityId
+                                    <i class="bi bi-box-arrow-up-right ms-1 text-muted" style="font-size: 0.7rem;"></i>
+                                </a>
+                            }
+                            else
+                            {
+                                <strong>@GetEntityLabel(log.EntityType) #@log.EntityId</strong>
+                            }
+                        </td>
+                        <td><span class="badge bg-light text-dark border">@GetActionLabel(log.Action)</span></td>
+                        <td>
+                            @if (changes.Any())
+                            {
+                                <div class="d-flex flex-column gap-1">
+                                    @foreach (var change in changes)
+                                    {
+                                        <div>
+                                            <span class="fw-semibold">@change.Label:</span>
+                                            <span class="text-danger text-decoration-line-through">@change.OldVal</span>
+                                            <i class="bi bi-arrow-right mx-1 text-muted"></i>
+                                            <span class="text-success fw-semibold">@change.NewVal</span>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="text-muted">Змін значень не зафіксовано</span>
+                            }
+
+                            @if (allFields.Count > changes.Count)
+                            {
+                                <button type="button" class="btn btn-link btn-sm p-0 mt-1 text-decoration-none" @onclick="() => ToggleExpand(log.Id)">
+                                    @(isExpanded ? "Сховати незмінені" : $"Усі поля ({allFields.Count})")
+                                </button>
+                            }
+
+                            @if (isExpanded)
+                            {
+                                <div class="mt-2 p-2 bg-light rounded border">
+                                    @foreach (var field in allFields)
+                                    {
+                                        <div class="@(field.IsChanged ? "fw-semibold" : "text-muted")">
+                                            <span>@field.Label:</span>
+                                            @if (field.IsChanged)
+                                            {
+                                                <span class="text-danger text-decoration-line-through ms-1">@field.OldVal</span>
+                                                <i class="bi bi-arrow-right mx-1"></i>
+                                                <span class="text-success">@field.NewVal</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="ms-1">@field.NewVal</span>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (!logs.Any())
+                {
+                    <tr>
+                        <td colspan="5" class="text-center py-4 text-muted">Записів не знайдено.</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<AuditLogItem> logs = new();
+    private HashSet<int> expandedIds = new();
+    private bool isLoading = true;
+    private string error = "";
+    private string entityType = "";
+    private DateTime? fromDate;
+    private DateTime? toDate;
+
+    private static readonly Dictionary<string, string> EntityLabels = new()
+    {
+        ["Building"] = "Будівля",
+        ["Premise"] = "Приміщення",
+        ["TenderRequest"] = "Тендер",
+        ["BusinessRequest"] = "Бізнес-заявка",
+        ["Petition"] = "Петиція"
+    };
+
+    private static readonly Dictionary<string, string> ActionLabels = new()
+    {
+        ["Update"] = "Оновлення",
+        ["StatusChange"] = "Зміна статусу",
+        ["Approve"] = "Схвалення",
+        ["Reject"] = "Відхилення"
+    };
+
+    private static readonly Dictionary<string, string> FieldLabels = new()
+    {
+        ["Condition"] = "Стан",
+        ["BuildingType"] = "Тип будівлі",
+        ["HasShelter"] = "Наявність укриття",
+        ["Notes"] = "Примітки",
+        ["Ownership"] = "Власність",
+        ["Status"] = "Статус",
+        ["OwnerName"] = "Власник",
+        ["Type"] = "Тип",
+        ["ProzorroLink"] = "Посилання Prozorro",
+        ["AdminResponse"] = "Відповідь адміна",
+        ["ModerationComment"] = "Коментар модератора"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadLogs();
+    }
+
+    private async Task LoadLogs()
+    {
+        isLoading = true;
+        error = "";
+        expandedIds.Clear();
+        try
+        {
+            var queryParts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(entityType))
+            {
+                queryParts.Add($"entityType={Uri.EscapeDataString(entityType)}");
+            }
+            if (fromDate.HasValue)
+            {
+                queryParts.Add($"from={fromDate.Value:yyyy-MM-dd}");
+            }
+            if (toDate.HasValue)
+            {
+                queryParts.Add($"to={toDate.Value:yyyy-MM-dd}");
+            }
+
+            var url = "api/auditlogs" + (queryParts.Any() ? "?" + string.Join("&", queryParts) : "");
+            logs = await Http.GetFromJsonAsync<List<AuditLogItem>>(url) ?? new();
+        }
+        catch
+        {
+            error = "Не вдалося завантажити журнал аудиту.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ToggleExpand(int id)
+    {
+        if (!expandedIds.Add(id))
+        {
+            expandedIds.Remove(id);
+        }
+    }
+
+    private static string GetEntityLabel(string type) =>
+        EntityLabels.TryGetValue(type, out var label) ? label : type;
+
+    private static string GetActionLabel(string action) =>
+        ActionLabels.TryGetValue(action, out var label) ? label : action;
+
+    private static string GetFieldLabel(string key) =>
+        FieldLabels.TryGetValue(key, out var label) ? label : key;
+
+    private static string GetEntityUrl(string type, int id) => type switch
+    {
+        "Building" => $"registry?highlight={id}",
+        "Premise" => "registry",
+        "TenderRequest" => "tenders-moderation",
+        "BusinessRequest" => "moderation",
+        "Petition" => "petitions-moderation",
+        _ => string.Empty
+    };
+
+    private static List<FieldEntry> GetAllFields(string? oldJson, string? newJson)
+    {
+        var result = new List<FieldEntry>();
+        var oldDict = ParseJson(oldJson);
+        var newDict = ParseJson(newJson);
+        var allKeys = oldDict.Keys.Union(newDict.Keys);
+
+        foreach (var key in allKeys)
+        {
+            var oldVal = oldDict.TryGetValue(key, out var o) ? o : "Порожньо";
+            var newVal = newDict.TryGetValue(key, out var n) ? n : "Порожньо";
+            var isChanged = !string.Equals(oldVal, newVal, StringComparison.Ordinal);
+            result.Add(new FieldEntry(GetFieldLabel(key), oldVal, newVal, isChanged));
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, string> ParseJson(string? json)
+    {
+        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(json)) return dict;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return dict;
+
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                dict[prop.Name] = prop.Value.ValueKind switch
+                {
+                    JsonValueKind.Null or JsonValueKind.Undefined => "Порожньо",
+                    JsonValueKind.True => "Так",
+                    JsonValueKind.False => "Ні",
+                    JsonValueKind.String => string.IsNullOrWhiteSpace(prop.Value.GetString()) ? "Порожньо" : prop.Value.GetString()!,
+                    _ => prop.Value.ToString()
+                };
+            }
+        }
+        catch
+        {
+        }
+
+        return dict;
+    }
+
+    private record FieldEntry(string Label, string OldVal, string NewVal, bool IsChanged);
+
+    private class AuditLogItem
+    {
+        public int Id { get; set; }
+        public int? UserId { get; set; }
+        public string Username { get; set; } = string.Empty;
+        public string EntityType { get; set; } = string.Empty;
+        public int EntityId { get; set; }
+        public string Action { get; set; } = string.Empty;
+        public string? OldValueJson { get; set; }
+        public string? NewValueJson { get; set; }
+        public DateTime CreatedAt { get; set; }
+    }
+}

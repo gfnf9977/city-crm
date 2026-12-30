@@ -51,6 +51,46 @@ namespace CityCrm.Api.Migrations
                     b.ToTable("AiAnalyticsReports");
                 });
 
+            modelBuilder.Entity("CityCrm.Api.Entities.AuditLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone");
+
+                    b.Property<int>("EntityId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("NewValueJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("OldValueJson")
+                        .HasColumnType("jsonb");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("EntityType");
+
+                    b.ToTable("AuditLogs");
+                });
+
             modelBuilder.Entity("CityCrm.Api.Entities.Building", b =>
                 {
                     b.Property<int>("Id")

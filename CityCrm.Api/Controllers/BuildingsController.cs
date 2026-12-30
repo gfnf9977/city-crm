@@ -1,5 +1,6 @@
 using CityCrm.Api.Data;
 using CityCrm.Api.Entities;
+using CityCrm.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,10 +12,12 @@ namespace CityCrm.Api.Controllers
     public class BuildingsController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly AuditLogService _audit;
 
-        public BuildingsController(AppDbContext context)
+        public BuildingsController(AppDbContext context, AuditLogService audit)
         {
             _context = context;
+            _audit = audit;
         }
 
         [HttpGet]
@@ -216,6 +219,12 @@ namespace CityCrm.Api.Controllers
 
             building.Street = null;
 
+            var oldBuilding = await _context.Buildings
+                .AsNoTracking()
+                .Where(b => b.Id == id)
+                .Select(b => new { b.Condition, b.BuildingType, b.HasShelter, b.Notes })
+                .FirstOrDefaultAsync();
+
             _context.Entry(building).State = EntityState.Modified;
 
             try
@@ -227,6 +236,14 @@ namespace CityCrm.Api.Controllers
                 if (!_context.Buildings.Any(e => e.Id == id)) return NotFound();
                 else throw;
             }
+
+            await _audit.LogAsync(
+                User,
+                "Building",
+                id,
+                "Update",
+                oldBuilding,
+                new { building.Condition, building.BuildingType, building.HasShelter, building.Notes });
 
             return NoContent();
         }

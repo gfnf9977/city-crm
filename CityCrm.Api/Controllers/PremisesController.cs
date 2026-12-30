@@ -1,5 +1,6 @@
 using CityCrm.Api.Data;
 using CityCrm.Api.Entities;
+using CityCrm.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -12,10 +13,12 @@ namespace CityCrm.Api.Controllers
     public class PremisesController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly AuditLogService _audit;
 
-        public PremisesController(AppDbContext context)
+        public PremisesController(AppDbContext context, AuditLogService audit)
         {
             _context = context;
+            _audit = audit;
         }
 
         [HttpGet("{id}")]
@@ -58,6 +61,12 @@ namespace CityCrm.Api.Controllers
             var conflictError = ValidatePremiseStatusConflicts(premise);
             if (conflictError != null) return BadRequest(conflictError);
 
+            var oldPremise = await _context.Premises
+                .AsNoTracking()
+                .Where(p => p.Id == id)
+                .Select(p => new { p.Ownership, p.Status, p.OwnerName, p.Type, p.ProzorroLink })
+                .FirstOrDefaultAsync();
+
             _context.Entry(premise).State = EntityState.Modified;
             
             try { await _context.SaveChangesAsync(); }
@@ -66,6 +75,15 @@ namespace CityCrm.Api.Controllers
                 if (!_context.Premises.Any(e => e.Id == id)) return NotFound();
                 else throw;
             }
+
+            await _audit.LogAsync(
+                User,
+                "Premise",
+                id,
+                "Update",
+                oldPremise,
+                new { premise.Ownership, premise.Status, premise.OwnerName, premise.Type, premise.ProzorroLink });
+
             return NoContent();
         }
 

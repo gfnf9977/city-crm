@@ -42,6 +42,8 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddHttpClient<CityCrm.Api.Services.OsmService>();
 builder.Services.AddScoped<IIdentityVerifier, MockIdentityVerifier>();
+builder.Services.AddScoped<AuditLogService>();
+
 var app = builder.Build();
 
 app.UseHttpsRedirection();

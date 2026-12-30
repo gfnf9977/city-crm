@@ -20,6 +20,7 @@ namespace CityCrm.Api.Data
         public DbSet<PetitionVote> PetitionVotes => Set<PetitionVote>();
         public DbSet<IssueCluster> IssueClusters => Set<IssueCluster>();
         public DbSet<IssueClusterMember> IssueClusterMembers => Set<IssueClusterMember>();
+        public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -95,6 +96,14 @@ namespace CityCrm.Api.Data
                     .WithMany(c => c.Members)
                     .HasForeignKey(m => m.ClusterId)
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<AuditLog>(entity =>
+            {
+                entity.HasIndex(a => a.EntityType);
+                entity.HasIndex(a => a.CreatedAt);
+                entity.Property(a => a.OldValueJson).HasColumnType("jsonb");
+                entity.Property(a => a.NewValueJson).HasColumnType("jsonb");
             });
         }
     }
