@@ -144,6 +144,51 @@ namespace CityCrm.Api.Controllers
             return File(bytes, "text/csv; charset=utf-8", "citycrm_clusters_export.csv");
         }
 
+        [HttpGet("export/json")]
+        public async Task<IActionResult> ExportAnalyticsJson(
+            [FromQuery] bool includeSynthetic = true,
+            CancellationToken cancellationToken = default)
+        {
+            var summaryAction = await GetSummary(includeSynthetic, cancellationToken);
+            if (summaryAction.Result is not OkObjectResult ok || ok.Value is not AnalyticsSummaryDto summary)
+            {
+                return StatusCode(500, new { message = "Не вдалося зібрати агреговані метрики." });
+            }
+
+            var premises = await _context.Premises
+                .AsNoTracking()
+                .Include(p => p.Building)
+                .ThenInclude(b => b!.Street)
+                .Where(p => p.Ownership == "Комунальна" && p.Status == "Вільне" && p.Type == "Комерційна")
+                .Select(p => new
+                {
+                    p.Id,
+                    Address = p.Building != null ? p.Building.FullAddress : "Невідома адреса",
+                    p.PremiseNumber,
+                    p.Area,
+                    p.IsInclusive,
+                    HasShelter = p.Building != null && p.Building.HasShelter
+                })
+                .ToListAsync(cancellationToken);
+
+            var payload = new
+            {
+                ExportedAt = DateTime.UtcNow,
+                IncludedSyntheticData = includeSynthetic,
+                Summary = summary,
+                VacantMunicipalPremises = premises
+            };
+
+            var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+            });
+
+            var bytes = Encoding.UTF8.GetBytes(json);
+            return File(bytes, "application/json; charset=utf-8", "citycrm_analytics_export.json");
+        }
+
         [HttpPost("ai-report")]
         public async Task<ActionResult<AiReportResponseDto>> GenerateAiReport(
             [FromQuery] bool includeSynthetic = true,

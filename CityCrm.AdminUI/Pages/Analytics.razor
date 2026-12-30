@@ -21,6 +21,9 @@
             <button class="btn btn-outline-secondary btn-sm" @onclick="DownloadCsv" disabled="@isLoading">
                 <i class="bi bi-filetype-csv me-1"></i>Експорт CSV
             </button>
+            <button class="btn btn-outline-secondary btn-sm" @onclick="DownloadJson" disabled="@isLoading">
+                <i class="bi bi-filetype-json me-1"></i>Експорт JSON
+            </button>
             <button class="btn btn-primary btn-sm" @onclick="GenerateReport" disabled="@isGeneratingReport">
                 @if (isGeneratingReport)
                 {
@@ -281,6 +284,23 @@
         catch
         {
             errorMessage = "Не вдалося завантажити CSV.";
+        }
+    }
+
+    private async Task DownloadJson()
+    {
+        try
+        {
+            var resp = await Http.GetAsync($"api/analytics/export/json?includeSynthetic={includeSynthetic.ToString().ToLowerInvariant()}");
+            if (!resp.IsSuccessStatusCode) return;
+
+            var bytes = await resp.Content.ReadAsByteArrayAsync();
+            var base64 = Convert.ToBase64String(bytes);
+            await JS.InvokeVoidAsync("eval", $"var a=document.createElement('a');a.href='data:application/json;base64,{base64}';a.download='citycrm_analytics_export.json';a.click();");
+        }
+        catch
+        {
+            errorMessage = "Не вдалося завантажити JSON.";
         }
     }
 
