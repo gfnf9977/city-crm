@@ -5,6 +5,7 @@
 @using CityCrm.AdminUI.Models
 @inject HttpClient Http
 @inject IJSRuntime JS
+@inject Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider AuthStateProvider
 
 <PageTitle>Модерація петицій</PageTitle>
 
@@ -122,6 +123,12 @@ else
                         <td class="small text-nowrap">@PetitionUiHelper.FormatLocalDate(petition.Deadline)</td>
                         <td class="text-center">
                             <button class="btn btn-sm btn-primary" @onclick="() => OpenModal(petition)">Опрацювати</button>
+                            @if (isGrandAdmin && petition.IsSynthetic)
+                            {
+                                <button class="btn btn-sm btn-outline-danger ms-1" title="Видалити синтетичну петицію" @onclick="() => DeleteSynthetic(petition)">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            }
                         </td>
                     </tr>
                 }
@@ -186,9 +193,14 @@ else
                     </div>
 
                     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                        <button class="btn btn-outline-danger btn-sm" @onclick="DeleteSelected" disabled="@isProcessing">
-                            <i class="bi bi-trash"></i> Видалити
-                        </button>
+                        <div>
+                            @if (isGrandAdmin && selectedPetition.IsSynthetic)
+                            {
+                                <button class="btn btn-outline-danger btn-sm" @onclick="DeleteSelected" disabled="@isProcessing">
+                                    <i class="bi bi-trash"></i> Видалити
+                                </button>
+                            }
+                        </div>
 
                         <div class="d-flex flex-wrap gap-2">
                             @if (selectedPetition.Status == "Pending")
@@ -249,8 +261,12 @@ else
     private string modalError = "";
     private bool isProcessing = false;
 
+    private bool isGrandAdmin = false;
+
     protected override async Task OnInitializedAsync()
     {
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        isGrandAdmin = authState.User.IsInRole("GrandAdmin");
         await LoadPetitions();
     }
 
@@ -352,9 +368,38 @@ else
         }
     }
 
+    private async Task DeleteSynthetic(PetitionModel petition)
+    {
+        var confirmed = await JS.InvokeAsync<bool>("confirm", $"Видалити синтетичну петицію {petition.TrackingNumber}?");
+        if (!confirmed) return;
+
+        try
+        {
+            var response = await Http.DeleteAsync($"api/petitions/{petition.Id}");
+            if (response.IsSuccessStatusCode)
+            {
+                await LoadPetitions();
+            }
+            else
+            {
+                loadError = await ReadErrorMessageAsync(response, "Не вдалося видалити петицію.");
+            }
+        }
+        catch
+        {
+            loadError = "Помилка з'єднання з сервером.";
+        }
+    }
+
     private async Task DeleteSelected()
     {
         if (selectedPetition == null) return;
+
+        if (!selectedPetition.IsSynthetic || !isGrandAdmin)
+        {
+            modalError = "Жорстке видалення реальних петицій заборонено. Використовуйте статус Rejected із вказанням причини.";
+            return;
+        }
 
         var confirmed = await JS.InvokeAsync<bool>("confirm", $"Видалити петицію {selectedPetition.TrackingNumber}?");
         if (!confirmed) return;

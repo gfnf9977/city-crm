@@ -431,7 +431,7 @@ namespace CityCrm.Api.Controllers
             return Ok(MapToDto(petition, now));
         }
 
-        [Authorize(Roles = "GrandAdmin, Admin")]
+        [Authorize(Roles = "GrandAdmin")]
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeletePetition(int id, CancellationToken cancellationToken = default)
         {
@@ -439,6 +439,11 @@ namespace CityCrm.Api.Controllers
             if (petition == null)
             {
                 return NotFound(new { message = "Петицію не знайдено." });
+            }
+
+            if (!petition.IsSynthetic)
+            {
+                return BadRequest(new { message = "Жорстке видалення реальних петицій заборонено. Використовуйте статус Rejected із вказанням причини." });
             }
 
             _context.Petitions.Remove(petition);
