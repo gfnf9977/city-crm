@@ -81,6 +81,39 @@
             </div>
         </div>
 
+        <div class="row g-3 mb-4">
+            <div class="col-12 col-lg-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-header bg-white fw-bold small">
+                        <i class="bi bi-pie-chart text-primary me-1"></i>Інциденти за статусами
+                    </div>
+                    <div class="card-body" style="height: 240px;">
+                        <canvas id="chart-issues-status"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-header bg-white fw-bold small">
+                        <i class="bi bi-bar-chart text-primary me-1"></i>Інциденти за категоріями
+                    </div>
+                    <div class="card-body" style="height: 240px;">
+                        <canvas id="chart-issues-categories"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-12 col-lg-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-header bg-white fw-bold small">
+                        <i class="bi bi-building text-success me-1"></i>Структура приміщень
+                    </div>
+                    <div class="card-body" style="height: 240px;">
+                        <canvas id="chart-premises-overview"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         @if (aiReport != null)
         {
             <div class="card border-primary border-opacity-25 shadow-sm mb-4">
@@ -96,6 +129,20 @@
                 </div>
             </div>
         }
+
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span><i class="bi bi-geo-alt-fill text-danger me-1"></i>Карта гарячих точок (локальні кластери)</span>
+                <div class="small fw-normal text-muted d-flex gap-2">
+                    <span><span class="badge bg-danger">&nbsp;</span> 60+</span>
+                    <span><span class="badge" style="background-color:#fd7e14;">&nbsp;</span> 35-59</span>
+                    <span><span class="badge bg-primary">&nbsp;</span> &lt;35</span>
+                </div>
+            </div>
+            <div class="card-body p-2">
+                <div id="analytics-hotspots-map" style="height: 380px; width: 100%; border-radius: 8px;"></div>
+            </div>
+        </div>
 
         <div class="card border-0 shadow-sm">
             <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
@@ -157,10 +204,21 @@
     private bool isLoading = true;
     private bool isGeneratingReport = false;
     private string errorMessage = "";
+    private bool pendingMapRender = false;
 
     protected override async Task OnInitializedAsync()
     {
         await LoadSummary();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (pendingMapRender && summary != null)
+        {
+            pendingMapRender = false;
+            await JS.InvokeVoidAsync("analyticsMap.render", "analytics-hotspots-map", summary.TopClusters);
+            await JS.InvokeVoidAsync("analyticsCharts.renderAll", summary);
+        }
     }
 
     private async Task LoadSummary()
@@ -170,6 +228,7 @@
         try
         {
             summary = await Http.GetFromJsonAsync<AnalyticsSummaryUi>($"api/analytics/summary?includeSynthetic={includeSynthetic.ToString().ToLowerInvariant()}");
+            pendingMapRender = true;
         }
         catch
         {
@@ -233,14 +292,24 @@
         public int TotalPremises { get; set; }
         public int MunicipalVacantPremises { get; set; }
         public int InclusivePremises { get; set; }
+        public int PublicCommercePremises { get; set; }
         public int TotalIssues { get; set; }
+        public int NewIssues { get; set; }
+        public int InProgressIssues { get; set; }
         public int ResolvedIssues { get; set; }
         public double AvgIssueRating { get; set; }
         public double AvgResolutionDays { get; set; }
         public int TotalPetitions { get; set; }
         public int ActivePetitions { get; set; }
         public int TotalClusters { get; set; }
+        public List<ChartMetricItemUi> IssuesByCategory { get; set; } = new();
         public List<ClusterItemUi> TopClusters { get; set; } = new();
+    }
+
+    private class ChartMetricItemUi
+    {
+        public string Label { get; set; } = string.Empty;
+        public int Count { get; set; }
     }
 
     private class ClusterItemUi
@@ -253,6 +322,9 @@
         public int PetitionsCount { get; set; }
         public int TotalVotes { get; set; }
         public string? LinkedBuildingAddress { get; set; }
+        public double? Lat { get; set; }
+        public double? Lng { get; set; }
+        public string PriorityBreakdownJson { get; set; } = "{}";
     }
 
     private class AiReportUi

@@ -80,6 +80,15 @@ namespace CityCrm.Api.Controllers
                 UnderReviewPetitions = petitions.Count(p => p.Status == "UnderReview"),
                 ApprovedPetitions = petitions.Count(p => p.Status == "Approved"),
                 TotalClusters = await clustersQuery.CountAsync(cancellationToken),
+                IssuesByCategory = issues
+                    .GroupBy(i => string.IsNullOrWhiteSpace(i.Category) ? "Інше" : i.Category)
+                    .Select(g => new ChartMetricItemDto
+                    {
+                        Label = g.Key,
+                        Count = g.Count()
+                    })
+                    .OrderByDescending(x => x.Count)
+                    .ToList(),
                 TopClusters = topClusters.Select(c => new ClusterSummaryItemDto
                 {
                     Id = c.Id,
@@ -226,7 +235,14 @@ namespace CityCrm.Api.Controllers
         public int UnderReviewPetitions { get; set; }
         public int ApprovedPetitions { get; set; }
         public int TotalClusters { get; set; }
+        public List<ChartMetricItemDto> IssuesByCategory { get; set; } = new();
         public List<ClusterSummaryItemDto> TopClusters { get; set; } = new();
+    }
+
+    public class ChartMetricItemDto
+    {
+        public string Label { get; set; } = string.Empty;
+        public int Count { get; set; }
     }
 
     public class ClusterSummaryItemDto
