@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using CityCrm.Api.Data;
+using CityCrm.Api.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -189,6 +190,31 @@ namespace CityCrm.Api.Controllers
             return File(bytes, "application/json; charset=utf-8", "citycrm_analytics_export.json");
         }
 
+        [HttpGet("ai-report/latest")]
+        public async Task<ActionResult<AiReportResponseDto>> GetLatestAiReport(
+            [FromQuery] bool includeSynthetic = true,
+            CancellationToken cancellationToken = default)
+        {
+            var latest = await _context.AiAnalyticsReports
+                .AsNoTracking()
+                .Where(r => r.IncludedSyntheticData == includeSynthetic)
+                .OrderByDescending(r => r.GeneratedAt)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (latest == null)
+            {
+                return NoContent();
+            }
+
+            return Ok(new AiReportResponseDto
+            {
+                GeneratedAt = latest.GeneratedAt,
+                Provider = latest.Provider,
+                ReportText = latest.ReportText,
+                IncludedSyntheticData = latest.IncludedSyntheticData
+            });
+        }
+
         [HttpPost("ai-report")]
         public async Task<ActionResult<AiReportResponseDto>> GenerateAiReport(
             [FromQuery] bool includeSynthetic = true,
@@ -210,7 +236,7 @@ namespace CityCrm.Api.Controllers
                 $"{idx + 1}. [{c.ClusterType}] {c.AutoTitle} | PriorityScore: {c.PriorityScore}/100 | Інцидентів: {c.IncidentsCount}, Петицій: {c.PetitionsCount}, Голосів: {c.TotalVotes}"));
 
             var prompt =
-                "Ти муніципальний аналітик. Напиши короткий структурований аналітичний звіт українською мовою (до 200 слів) для керівництва міста на основі СУВОРО цих агрегованих даних (жодних персональних даних не передано):\n" +
+                "Ти муніципальний аналітик. Напиши короткий структурований аналітичний звіт українською мовою (до 200 слів) для керівництва міста виключно на основі цих агрегованих даних (жодних персональних даних не передано):\n" +
                 $"Будівель у реєстрі: {summary.TotalBuildings} (з укриттям: {summary.BuildingsWithShelter}, аварійних/занедбаних: {summary.EmergencyOrAbandonedBuildings}).\n" +
                 $"Приміщень: {summary.TotalPremises} (вільних комунальних: {summary.MunicipalVacantPremises}, безбар'єрних: {summary.InclusivePremises}).\n" +
                 $"Інцидентів: {summary.TotalIssues} (нових: {summary.NewIssues}, в роботі: {summary.InProgressIssues}, вирішено: {summary.ResolvedIssues}, сер. оцінка: {summary.AvgIssueRating}/5, сер. час закриття: {summary.AvgResolutionDays} дн.).\n" +
@@ -224,7 +250,7 @@ namespace CityCrm.Api.Controllers
                 model = "openai/gpt-oss-20b",
                 messages = new[]
                 {
-                    new { role = "system", content = "Ти стислий муніципальний аналітик. Відповідай українською, без води та вигаданих цифр." },
+                    new { role = "system", content = "Ти стислий муніципальний аналітик. Відповідай українською, без води та вигаданих цифр. Пиши звичайним текстом із короткими абзацами та нумерованими пунктами. Не використовуй markdown-таблиці, символи решітки (#) або подвійні зірочки (**)." },
                     new { role = "user", content = prompt }
                 },
                 temperature = 0.2
@@ -250,12 +276,28 @@ namespace CityCrm.Api.Controllers
                 .GetProperty("content")
                 .GetString() ?? "";
 
-            return Ok(new AiReportResponseDto
+            reportText = reportText
+                .Replace("**", "")
+                .Replace("##", "")
+                .Replace("#", "")
+                .Trim();
+
+            var saved = new AiAnalyticsReport
             {
                 GeneratedAt = DateTime.UtcNow,
                 Provider = "Groq (openai/gpt-oss-20b)",
                 ReportText = reportText,
                 IncludedSyntheticData = includeSynthetic
+            };
+            _context.AiAnalyticsReports.Add(saved);
+            await _context.SaveChangesAsync(cancellationToken);
+
+            return Ok(new AiReportResponseDto
+            {
+                GeneratedAt = saved.GeneratedAt,
+                Provider = saved.Provider,
+                ReportText = saved.ReportText,
+                IncludedSyntheticData = saved.IncludedSyntheticData
             });
         }
     }

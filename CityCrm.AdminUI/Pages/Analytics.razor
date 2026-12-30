@@ -21,8 +21,17 @@
             <button class="btn btn-outline-secondary btn-sm" @onclick="DownloadCsv" disabled="@isLoading">
                 <i class="bi bi-filetype-csv me-1"></i>Експорт CSV
             </button>
-            <button class="btn btn-outline-secondary btn-sm" @onclick="DownloadJson" disabled="@isLoading">
-                <i class="bi bi-filetype-json me-1"></i>Експорт JSON
+            <button class="btn btn-outline-secondary btn-sm" @onclick="DownloadJson" disabled="@(isLoading || isExportingJson)">
+                @if (isExportingJson)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" role="status"></span>
+                    <span>Експорт...</span>
+                }
+                else
+                {
+                    <i class="bi bi-filetype-json me-1"></i>
+                    <span>Експорт JSON</span>
+                }
             </button>
             <button class="btn btn-primary btn-sm" @onclick="GenerateReport" disabled="@isGeneratingReport">
                 @if (isGeneratingReport)
@@ -117,18 +126,36 @@
             </div>
         </div>
 
-        @if (aiReport != null)
+        @if (isGeneratingReport || aiReport != null)
         {
             <div class="card border-primary border-opacity-25 shadow-sm mb-4">
                 <div class="card-header bg-primary bg-opacity-10 d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <span class="fw-bold text-primary"><i class="bi bi-robot me-1"></i>Автоматична аналітична довідка (@aiReport.Provider)</span>
-                    <small class="text-muted">@aiReport.GeneratedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</small>
+                    <span class="fw-bold text-primary"><i class="bi bi-robot me-1"></i>Автоматична аналітична довідка</span>
+                    @if (isGeneratingReport)
+                    {
+                        <small class="text-primary fw-semibold">Оновлення...</small>
+                    }
+                    else if (aiReport != null)
+                    {
+                        <small class="text-muted">@aiReport.GeneratedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</small>
+                    }
                 </div>
                 <div class="card-body">
-                    <div style="white-space: pre-line;">@aiReport.ReportText</div>
-                    <div class="small text-muted mt-3 pt-2 border-top">
-                        Примітка: це автоматична аналітична довідка на основі агрегованих метрик БД без передачі персональних даних, а не автономне управлінське рішення.
-                    </div>
+                    @if (isGeneratingReport)
+                    {
+                        <div class="d-flex flex-column align-items-center justify-content-center py-4 text-primary">
+                            <div class="spinner-border mb-2" role="status"></div>
+                            <div class="fw-semibold">Генерація нової аналітичної довідки...</div>
+                            <div class="small text-muted">Аналізуємо актуальні метрики реєстру та кластери проблем</div>
+                        </div>
+                    }
+                    else if (aiReport != null)
+                    {
+                        <div style="white-space: pre-line;">@aiReport.ReportText</div>
+                        <div class="small text-muted mt-3 pt-2 border-top">
+                            Примітка: це автоматична аналітична довідка на основі агрегованих метрик БД без передачі персональних даних, а не автономне управлінське рішення.
+                        </div>
+                    }
                 </div>
             </div>
         }
@@ -206,6 +233,7 @@
     private bool includeSynthetic = true;
     private bool isLoading = true;
     private bool isGeneratingReport = false;
+    private bool isExportingJson = false;
     private string errorMessage = "";
     private bool pendingMapRender = false;
 
@@ -232,6 +260,7 @@
         {
             summary = await Http.GetFromJsonAsync<AnalyticsSummaryUi>($"api/analytics/summary?includeSynthetic={includeSynthetic.ToString().ToLowerInvariant()}");
             pendingMapRender = true;
+            await LoadLatestReport();
         }
         catch
         {
@@ -240,6 +269,26 @@
         finally
         {
             isLoading = false;
+        }
+    }
+
+    private async Task LoadLatestReport()
+    {
+        try
+        {
+            var resp = await Http.GetAsync($"api/analytics/ai-report/latest?includeSynthetic={includeSynthetic.ToString().ToLowerInvariant()}");
+            if (resp.StatusCode == System.Net.HttpStatusCode.OK)
+            {
+                aiReport = await resp.Content.ReadFromJsonAsync<AiReportUi>();
+            }
+            else
+            {
+                aiReport = null;
+            }
+        }
+        catch
+        {
+            aiReport = null;
         }
     }
 
@@ -289,10 +338,16 @@
 
     private async Task DownloadJson()
     {
+        isExportingJson = true;
+        errorMessage = "";
         try
         {
             var resp = await Http.GetAsync($"api/analytics/export/json?includeSynthetic={includeSynthetic.ToString().ToLowerInvariant()}");
-            if (!resp.IsSuccessStatusCode) return;
+            if (!resp.IsSuccessStatusCode)
+            {
+                errorMessage = "Не вдалося завантажити JSON.";
+                return;
+            }
 
             var bytes = await resp.Content.ReadAsByteArrayAsync();
             var base64 = Convert.ToBase64String(bytes);
@@ -301,6 +356,10 @@
         catch
         {
             errorMessage = "Не вдалося завантажити JSON.";
+        }
+        finally
+        {
+            isExportingJson = false;
         }
     }
 
